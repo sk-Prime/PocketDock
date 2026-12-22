@@ -1,10 +1,23 @@
 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="xterm.css">
-<style>html,body{height:100%;margin:0;background:#000}body{display:flex;flex-direction:column}#d{flex:1;min-height:0}#k{display:flex}button{flex:1;padding:10px 0}</style>
+<style>
+html,body{height:100%;margin:0;background:var(--bg,#000);color:var(--fg,#ececf1)}
+body{display:flex;flex-direction:column}
+#d{flex:1;min-height:0}
+#k{display:flex;gap:1px;padding:4px;background:var(--bg,#000)}
+#k.hidden{display:none}
+button{flex:1;padding:10px 0;background:var(--btn,#2a2a2a);color:var(--fg,#ececf1);border:1px solid var(--border,#444);border-radius:6px;font:inherit}
+button:active{opacity:.7}
+</style>
 <div id="d"></div><div id="k"></div>
 <script src="xterm.js"></script><script src="fit.js"></script>
 <script>
-const t=new Terminal({fontSize:13}),f=new FitAddon.FitAddon();t.loadAddon(f);t.open(d);
+const p=new URLSearchParams(location.search);
+const bg=p.get('bg')||'#000000',fg=p.get('fg')||'#ececf1',btn=p.get('btn')||'#2a2a2a',border=p.get('border')||'#444444',cursor=p.get('cursor')||fg;
+const r=document.documentElement.style;r.setProperty('--bg',bg);r.setProperty('--fg',fg);r.setProperty('--btn',btn);r.setProperty('--border',border);
+document.body.style.background=bg;
+const t=new Terminal({fontSize:13,theme:{background:bg,foreground:fg,cursor:cursor,selectionBackground:border}}),f=new FitAddon.FitAddon();t.loadAddon(f);t.open(d);
+if(p.get('keys')==='0')k.classList.add('hidden');
 let ctrl=false;
 t.onData(s=>{if(ctrl&&s.length==1){s=String.fromCharCode(s.toUpperCase().charCodeAt(0)&31);ctrl=false}A.send(s)});
 for(const[n,s]of[["Esc","\x1b"],["Tab","\t"],["Ctrl",""],["←","\x1b[D"],["↑","\x1b[A"],["↓","\x1b[B"],["→","\x1b[C"]]){

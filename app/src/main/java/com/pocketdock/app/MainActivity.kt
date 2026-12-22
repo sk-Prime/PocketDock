@@ -44,8 +44,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = AppStore(this).apply { installSample() }
-        val sessions = Sessions(this)
         val prefs = Prefs(this)
+        val sessions = Sessions(this, prefs)
         setContent { DockTheme(this, prefs) { Surface(Modifier.fillMaxSize()) { Dock(store, sessions, prefs) } } }
     }
 

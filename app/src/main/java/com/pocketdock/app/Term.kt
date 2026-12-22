@@ -3,6 +3,7 @@ package com.pocketdock.app
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Base64
@@ -83,7 +84,7 @@ object Linux {
 }
 
 /** One process plus its terminal view. All state is touched on the main thread. */
-class Term(activity: Activity, script: String?, env: Map<String, String>, val port: Int, private val file: File? = null) {
+class Term(activity: Activity, script: String?, env: Map<String, String>, val port: Int, private val file: File? = null, style: TermStyle = TermStyle("#000000", "#ECECF1", "#2a2a2a", "#444444", "#ECECF1", true)) {
     val view = WebView(activity)
     var alive = true
         private set
@@ -95,9 +96,11 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
 
     init {
         view.settings.javaScriptEnabled = true
+        view.setBackgroundColor(android.graphics.Color.parseColor(style.bg))
         // Bridge is only on this bundled page, never on app pages
         view.addJavascriptInterface(this, "A")
-        view.loadUrl("file:///android_asset/term/term.html")
+        val q = "bg=${Uri.encode(style.bg)}&fg=${Uri.encode(style.fg)}&btn=${Uri.encode(style.btn)}&border=${Uri.encode(style.border)}&cursor=${Uri.encode(style.cursor)}&keys=${if (style.showKeys) 1 else 0}"
+        view.loadUrl("file:///android_asset/term/term.html?$q")
         thread {
             try {
                 val r = Linux.start(activity, script, env)

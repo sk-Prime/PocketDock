@@ -14,7 +14,7 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 /** Open tabs, most recent first. At most 5 WebViews stay alive. */
-class Sessions(private val activity: Activity) {
+class Sessions(private val activity: Activity, private val prefsUi: Prefs) {
     val open = mutableStateListOf<MiniApp>()
     val thumbs = mutableMapOf<String, Bitmap>()
     private val views = mutableMapOf<String, WebView>()
@@ -37,7 +37,8 @@ class Sessions(private val activity: Activity) {
 
     private fun term(app: MiniApp): Term = terms.getOrPut(app.id) {
         activity.startForegroundService(Intent(activity, KeepAlive::class.java))
-        if (app.type == "shell") return@getOrPut Term(activity, null, emptyMap(), 0)
+        val style = termStyle(activity, prefsUi)
+        if (app.type == "shell") return@getOrPut Term(activity, null, emptyMap(), 0, style = style)
         val port = ServerSocket(0).use { it.localPort }
         val base = "/apps/${app.id}"
         val j = app.json
@@ -54,7 +55,7 @@ class Sessions(private val activity: Activity) {
         Term(activity, script, mapOf(
             "PORT" to "$port", "HOST" to "127.0.0.1", "APP_DATA" to "$base/data",
             "APP_TOKEN" to UUID.randomUUID().toString()
-        ), port, File(logs, "${System.currentTimeMillis()}.log"))
+        ), port, File(logs, "${System.currentTimeMillis()}.log"), style)
     }
 
     fun show(app: MiniApp) {
