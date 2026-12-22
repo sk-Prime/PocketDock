@@ -13,6 +13,9 @@ A zip with `app.json` at its root.
 - Servers must listen on `127.0.0.1` and the `PORT` variable. `APP_DATA` is a folder kept on updates.
 - Permissions limit web pages only, not Python/Node/CLI code.
 
+## Linux environment
+The shell and app runtimes use [PDN](https://github.com/EMERLADD/proot-distro-nolib) (PRoot-based Linux on Android). The default distro is Alpine; you can pick Ubuntu/Debian/Arch in Settings (applies on reset/reinstall).
+
 ## Updating without uninstalling
 Create a key once, then save its base64 text as the repo secret `DEBUG_KEYSTORE_BASE64`:
 

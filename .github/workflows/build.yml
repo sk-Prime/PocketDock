@@ -10,12 +10,16 @@ jobs:
         with: {distribution: temurin, java-version: 17}
       - uses: gradle/actions/setup-gradle@v5
         with: {gradle-version: '8.9'}
-      - name: Fetch proot, Alpine, xterm.js
+      - name: Fetch PDN and xterm.js
         run: |
-          M=app/src/main; X=https://cdn.jsdelivr.net/npm
+          M=app/src/main; X=https://cdn.jsdelivr.net/npm; P=https://github.com/EMERLADD/proot-distro-nolib/releases/download/v1.3.0
           mkdir -p $M/jniLibs/arm64-v8a $M/assets/term
-          curl -fL -o $M/jniLibs/arm64-v8a/libproot.so https://github.com/proot-me/proot/releases/download/v5.3.0/proot-v5.3.0-aarch64-static
-          curl -fL -o $M/assets/alpine.bin https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz
+          curl -fL -o $M/jniLibs/arm64-v8a/libpdn.so $P/libpdn.so
+          curl -fL -o $M/jniLibs/arm64-v8a/libproot-loader.so $P/libproot-loader.so
+          curl -fL -o /tmp/SHA256SUMS $P/SHA256SUMS
+          grep 'libpdn.so' /tmp/SHA256SUMS | awk '{print $1"  libpdn.so"}' > /tmp/check.txt
+          grep 'libproot-loader.so' /tmp/SHA256SUMS | awk '{print $1"  libproot-loader.so"}' >> /tmp/check.txt
+          (cd $M/jniLibs/arm64-v8a && sha256sum -c /tmp/check.txt)
           curl -fL -o $M/assets/term/xterm.js $X/xterm@5.3.0/lib/xterm.js
           curl -fL -o $M/assets/term/xterm.css $X/xterm@5.3.0/css/xterm.css
           curl -fL -o $M/assets/term/fit.js $X/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js

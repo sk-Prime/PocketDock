@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
         var settings by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         SideEffect { if (current != null && sessions.open.none { it.id == current?.id }) current = null }
-        EnvMenu(this, env, { sessions.closeAll(); current = null }) { env = false }
+        EnvMenu(this, env, prefs.linuxDistro, { sessions.closeAll(); current = null }) { env = false }
 
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult

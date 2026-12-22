@@ -54,9 +54,11 @@ class Prefs(context: Context) {
         private set
     var showShellKeys by mutableStateOf(p.getBoolean("shellKeys", true))
         private set
-    fun save(accent: String = this.accent, mode: String = this.mode, iconSize: Int = this.iconSize, showShellKeys: Boolean = this.showShellKeys) {
-        this.accent = accent; this.mode = mode; this.iconSize = iconSize; this.showShellKeys = showShellKeys
-        p.edit().putString("accent", accent).putString("mode", mode).putInt("icon", iconSize).putBoolean("shellKeys", showShellKeys).apply()
+    var linuxDistro by mutableStateOf(p.getString("distro", "alpine")!!)
+        private set
+    fun save(accent: String = this.accent, mode: String = this.mode, iconSize: Int = this.iconSize, showShellKeys: Boolean = this.showShellKeys, linuxDistro: String = this.linuxDistro) {
+        this.accent = accent; this.mode = mode; this.iconSize = iconSize; this.showShellKeys = showShellKeys; this.linuxDistro = linuxDistro
+        p.edit().putString("accent", accent).putString("mode", mode).putInt("icon", iconSize).putBoolean("shellKeys", showShellKeys).putString("distro", linuxDistro).apply()
     }
 }
 
@@ -111,6 +113,10 @@ fun SettingsScreen(prefs: Prefs, openEnvironment: () -> Unit, stopAll: () -> Uni
         choice("Appearance", listOf("System", "Light", "Dark", "AMOLED"), prefs.mode) { prefs.save(mode = it) }
         choice("Icon size", sizes.keys.toList(), sizes.entries.firstOrNull { it.value == prefs.iconSize }?.key ?: "") {
             prefs.save(iconSize = sizes.getValue(it))
+        }
+        choice("Linux distro", listOf("alpine", "ubuntu", "debian", "arch"), prefs.linuxDistro) {
+            prefs.save(linuxDistro = it)
+            Toast.makeText(ctx, "Applies on reset/reinstall of Linux environment", Toast.LENGTH_SHORT).show()
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("Show shell keys")

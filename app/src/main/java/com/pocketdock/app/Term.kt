@@ -11,8 +11,6 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStream
-import java.io.OutputStream
 import kotlin.concurrent.thread
 
 object Pty {
@@ -23,68 +21,94 @@ object Pty {
 }
 
 object Linux {
-    // rm does not follow symlinks; Alpine and venvs contain many
+    private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
+
+    fun start(c: Context, script: String?, env: Map<String, String>, distro: String = "alpine"): IntArray {
+        val pdn = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
+        val loader = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
+        val rootfsDir = File(c.filesDir, "pdn/rootfs")
+        val tmp = File(c.cacheDir, "pdn-tmp")
+        val apps = File(c.filesDir, "apps").apply { mkdirs() }
+        rootfsDir.mkdirs(); tmp.mkdirs()
+        File(c.filesDir, "rootfs").takeIf { it.exists() }?.let { runCatching { rm(it) } }
+        val inst = "pocket"
+        val bind = "--bind ${q(apps.path + ":/apps")}"
+        val hostEnv = arrayOf(
+            "PDN_ROOTFS_DIR=${rootfsDir.path}",
+            "PROOT_TMP_DIR=${tmp.path}",
+            "PROOT_LOADER=${loader.path}",
+            "TMPDIR=${tmp.path}",
+            "HOME=${c.filesDir.path}",
+            "TERM=xterm-256color",
+        )
+        val installed = File(rootfsDir, inst).isDirectory
+        val install = "${q(pdn)} install ${q(distro)} --name $inst --mirror auto"
+        val guestEnv = buildString {
+            env.forEach { (k, v) -> append(" --env ${q("$k=$v")}") }
+            append(" --env ${q("TERM=xterm-256color")}")
+        }
+        val run = if (script == null)
+            "exec ${q(pdn)} login $inst $bind$guestEnv"
+        else
+            "exec ${q(pdn)} exec $inst $bind$guestEnv -- /bin/sh -lc ${q(script)}"
+        val cmd = if (installed) run else "$install && $run"
+        return Pty.start(arrayOf("/system/bin/sh", "-c", cmd), hostEnv)
+    }
+
     fun rm(f: File) { ProcessBuilder("/system/bin/rm", "-rf", f.path).start().waitFor() }
 
-    private fun tar(vararg args: String) {
-        val p = ProcessBuilder("/system/bin/tar", *args).redirectErrorStream(true).start()
-        val message = p.inputStream.bufferedReader().readText()
-        check(p.waitFor() == 0) { message.take(200) }
+    @Synchronized fun reset(c: Context) {
+        rm(File(c.filesDir, "pdn"))
+        rm(File(c.filesDir, "rootfs"))
+        forget(c)
     }
 
-    private fun unpack(c: Context, input: InputStream) {
-        val tmp = File(c.filesDir, "rootfs.tmp").also { rm(it); it.mkdirs() }
-        val file = File(c.cacheDir, "env.tar.gz")
-        file.outputStream().use { input.copyTo(it) }
-        tar("-xzf", file.path, "-C", tmp.path)
-        file.delete()
-        check(File(tmp, "bin/busybox").isFile) { "Not an Alpine environment" }
-        val dir = File(c.filesDir, "rootfs")
-        rm(dir)
-        check(tmp.renameTo(dir)) { "Could not save Alpine" }
+    @Synchronized fun backup(c: Context, out: java.io.OutputStream) {
+        val pdn = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
+        val rootfsDir = File(c.filesDir, "pdn/rootfs")
+        val tmp = File(c.cacheDir, "pdn-tmp").apply { mkdirs() }
+        val outFile = File(c.cacheDir, "pocketdock-env.tar.gz")
+        outFile.delete()
+        val p = ProcessBuilder(pdn, "backup", "pocket", outFile.path)
+        p.environment()["PDN_ROOTFS_DIR"] = rootfsDir.path
+        p.environment()["PROOT_TMP_DIR"] = tmp.path
+        p.environment()["PROOT_LOADER"] = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
+        p.environment()["TMPDIR"] = tmp.path
+        p.redirectErrorStream(true)
+        val proc = p.start()
+        val msg = proc.inputStream.bufferedReader().readText()
+        check(proc.waitFor() == 0) { msg.take(200).ifBlank { "backup failed" } }
+        outFile.inputStream().use { it.copyTo(out) }
+        outFile.delete()
     }
 
-    @Synchronized private fun rootfs(c: Context): File {
-        val dir = File(c.filesDir, "rootfs")
-        if (dir.isDirectory) return dir
-        c.assets.open("alpine.bin").use { unpack(c, it) }
-        File(dir, "etc/resolv.conf").writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
-        return dir
+    @Synchronized fun restore(c: Context, input: java.io.InputStream) {
+        val pdn = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
+        val rootfsDir = File(c.filesDir, "pdn/rootfs").apply { mkdirs() }
+        val tmp = File(c.cacheDir, "pdn-tmp").apply { mkdirs() }
+        val inFile = File(c.cacheDir, "pocketdock-env.tar.gz")
+        inFile.outputStream().use { input.copyTo(it) }
+        rm(File(rootfsDir, "pocket"))
+        val p = ProcessBuilder(pdn, "restore", "pocket", inFile.path)
+        p.environment()["PDN_ROOTFS_DIR"] = rootfsDir.path
+        p.environment()["PROOT_TMP_DIR"] = tmp.path
+        p.environment()["PROOT_LOADER"] = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
+        p.environment()["TMPDIR"] = tmp.path
+        p.redirectErrorStream(true)
+        val proc = p.start()
+        val msg = proc.inputStream.bufferedReader().readText()
+        inFile.delete()
+        check(proc.waitFor() == 0) { msg.take(200).ifBlank { "restore failed" } }
+        forget(c)
     }
 
-    // Dependencies are installed again on the next start
-    private fun forget(c: Context) = File(c.filesDir, "apps").listFiles().orEmpty().forEach {
+    fun forget(c: Context) = File(c.filesDir, "apps").listFiles().orEmpty().forEach {
         rm(File(it, "env")); rm(File(it, "installed"))
-    }
-
-    @Synchronized fun backup(c: Context, out: OutputStream) {
-        val file = File(c.cacheDir, "backup.tar.gz")
-        tar("-czf", file.path, "-C", rootfs(c).path, ".")
-        file.inputStream().use { it.copyTo(out) }
-        file.delete()
-    }
-
-    @Synchronized fun restore(c: Context, input: InputStream) { unpack(c, input); forget(c) }
-
-    @Synchronized fun reset(c: Context) { rm(File(c.filesDir, "rootfs")); forget(c) }
-
-    fun start(c: Context, script: String?, env: Map<String, String>): IntArray {
-        val args = mutableListOf(
-            c.applicationInfo.nativeLibraryDir + "/libproot.so", "--kill-on-exit", "-0",
-            "-r", rootfs(c).path, "-b", "/dev", "-b", "/proc", "-b", "/sys",
-            "-b", File(c.filesDir, "apps").path + ":/apps", "-w", "/root", "/bin/sh"
-        )
-        args += if (script == null) listOf("-l") else listOf("-c", script)
-        val vars = mapOf(
-            "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            "HOME" to "/root", "TERM" to "xterm-256color", "PROOT_TMP_DIR" to c.cacheDir.path
-        ) + env
-        return Pty.start(args.toTypedArray(), vars.map { "${it.key}=${it.value}" }.toTypedArray())
     }
 }
 
 /** One process plus its terminal view. All state is touched on the main thread. */
-class Term(activity: Activity, script: String?, env: Map<String, String>, val port: Int, private val file: File? = null, style: TermStyle = TermStyle("#000000", "#ECECF1", "#2a2a2a", "#444444", "#ECECF1", true)) {
+class Term(activity: Activity, script: String?, env: Map<String, String>, val port: Int, private val file: File? = null, style: TermStyle = TermStyle("#000000", "#ECECF1", "#2a2a2a", "#444444", "#ECECF1", true), distro: String = "alpine") {
     val view = WebView(activity)
     var alive = true
         private set
@@ -105,7 +129,7 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
         view.postDelayed({ if (!closed) view.visibility = android.view.View.VISIBLE }, 1500)
         thread {
             try {
-                val r = Linux.start(activity, script, env)
+                val r = Linux.start(activity, script, env, distro)
                 val f = ParcelFileDescriptor.adoptFd(r[1])
                 view.post { if (closed) Pty.stop(r[0]) else { pid = r[0]; fd = f } }
                 val input = ParcelFileDescriptor.AutoCloseInputStream(f.dup())

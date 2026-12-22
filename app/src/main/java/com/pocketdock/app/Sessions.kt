@@ -38,13 +38,22 @@ class Sessions(private val activity: Activity, private val prefsUi: Prefs) {
     private fun term(app: MiniApp): Term = terms.getOrPut(app.id) {
         activity.startForegroundService(Intent(activity, KeepAlive::class.java))
         val style = termStyle(activity, prefsUi)
-        if (app.type == "shell") return@getOrPut Term(activity, null, emptyMap(), 0, style = style)
+        val distro = prefsUi.linuxDistro
+        if (app.type == "shell") return@getOrPut Term(activity, null, emptyMap(), 0, style = style, distro = distro)
         val port = ServerSocket(0).use { it.localPort }
         val base = "/apps/${app.id}"
         val j = app.json
         val setup = when (j.optString("runtime")) {
-            "python" -> "{ command -v python3 || apk add python3 py3-pip; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
-            "node" -> "{ command -v node || apk add nodejs npm; }"
+            "python" -> when (distro) {
+                "ubuntu", "debian" -> "{ command -v python3 || { apt-get update && apt-get install -y python3 python3-pip python3-venv; }; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
+                "arch" -> "{ command -v python3 || { pacman -Sy --noconfirm python python-pip; }; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
+                else -> "{ command -v python3 || apk add python3 py3-pip; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
+            }
+            "node" -> when (distro) {
+                "ubuntu", "debian" -> "{ command -v node || { apt-get update && apt-get install -y nodejs npm; }; }"
+                "arch" -> "{ command -v node || { pacman -Sy --noconfirm nodejs npm; }; }"
+                else -> "{ command -v node || apk add nodejs npm; }"
+            }
             else -> "true"
         }
         val install = j.optString("install").ifBlank { "true" }
@@ -55,7 +64,7 @@ class Sessions(private val activity: Activity, private val prefsUi: Prefs) {
         Term(activity, script, mapOf(
             "PORT" to "$port", "HOST" to "127.0.0.1", "APP_DATA" to "$base/data",
             "APP_TOKEN" to UUID.randomUUID().toString()
-        ), port, File(logs, "${System.currentTimeMillis()}.log"), style)
+        ), port, File(logs, "${System.currentTimeMillis()}.log"), style, distro)
     }
 
     fun show(app: MiniApp) {
