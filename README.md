@@ -1,8 +1,24 @@
 # PocketDock
+Push to GitHub, run **Actions > Build APK**, download `PocketDock-apk`. arm64 phones only.
 
-Push to GitHub, open **Actions > Build APK**, then download the `PocketDock-apk` artifact.
+## App format
+A zip with `app.json` at its root.
 
-Add an app with **Add**: a zip with `app.json` at its root (see `app/src/main/assets/sample`).
+    {"id":"demo.flask","title":"Demo","version":"1","type":"server","runtime":"python",
+     "install":"pip install -r requirements.txt","start":"python app.py",
+     "permissions":{"location":"why","camera":"why","microphone":"why","internet":"why"}}
 
-Done: drawer, zip import, static HTML apps, tabs, delete (long press).
-Not yet: server and CLI apps, terminal, permission consent (all denied, apps are offline), signed releases.
+- `type`: `static` (needs `entry`), `server` or `cli` (need `start`)
+- `runtime`: `python`, `node` or `shell`; optional `icon`, `install`
+- Servers must listen on `127.0.0.1` and the `PORT` variable. `APP_DATA` is a folder kept on updates.
+- Permissions limit web pages only, not Python/Node/CLI code.
+
+## Updating without uninstalling
+Create a key once, then save its base64 text as the repo secret `DEBUG_KEYSTORE_BASE64`:
+
+    keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000
+    base64 -w0 debug.keystore
+
+## Releases and logs
+Push a tag such as `v0.3.0` to publish a release. Set the signing secret first.
+Logs of the last 5 runs are in `/apps/<id>/logs` (open Shell).

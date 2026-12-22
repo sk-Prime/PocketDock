@@ -6,7 +6,9 @@ import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
-data class MiniApp(val id: String, val title: String, val entry: String, val icon: String?, val dir: File)
+data class MiniApp(val id: String, val title: String, val entry: String, val icon: String?, val dir: File, val type: String, val json: JSONObject) {
+    val permissions: Set<String> get() = json.optJSONObject("permissions")?.keys()?.asSequence()?.toSet().orEmpty()
+}
 
 class AppStore(private val context: Context) {
     private val root = File(context.filesDir, "apps").apply { mkdirs() }
@@ -19,10 +21,12 @@ class AppStore(private val context: Context) {
         val j = JSONObject(File(dir, "app.json").readText())
         val id = j.getString("id")
         require(id.length <= 50 && Regex("[a-z0-9]+([.-][a-z0-9]+)*").matches(id)) { "Invalid id" }
-        require(j.getString("type") == "static") { "Only static apps are supported in this version" }
-        val entry = j.getString("entry")
-        require(inside(dir, entry).isFile) { "Entry file not found" }
-        return MiniApp(id, j.getString("title"), entry, j.optString("icon").ifEmpty { null }, dir)
+        val type = j.getString("type")
+        require(type in listOf("static", "server", "cli")) { "Unknown type" }
+        val entry = j.optString("entry")
+        if (type == "static") require(entry.isNotEmpty() && inside(dir, entry).isFile) { "Entry file not found" }
+        else require(j.optString("start").isNotBlank()) { "Missing start command" }
+        return MiniApp(id, j.getString("title"), entry, j.optString("icon").ifEmpty { null }, dir, type, j)
     }
 
     private fun inside(dir: File, name: String): File {
@@ -56,6 +60,7 @@ class AppStore(private val context: Context) {
             val app = read(temp)
             val target = File(root, "${app.id}/code")
             target.deleteRecursively()
+            File(root, "${app.id}/installed").delete()
             target.parentFile?.mkdirs()
             require(temp.renameTo(target)) { "Could not save app" }
         } finally {
@@ -63,7 +68,7 @@ class AppStore(private val context: Context) {
         }
     }
 
-    fun delete(app: MiniApp) { File(root, app.id).deleteRecursively() }
+    fun delete(app: MiniApp) { Linux.rm(File(root, app.id)) }
 
     fun installSample() {
         val prefs = context.getSharedPreferences("main", Context.MODE_PRIVATE)
