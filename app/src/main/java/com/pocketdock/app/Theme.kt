@@ -5,6 +5,7 @@ package com.pocketdock.app
 import android.app.Activity
 import android.content.Context
 import android.view.View
+import android.widget.Toast
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -92,6 +94,7 @@ fun DockTheme(activity: Activity, prefs: Prefs, content: @Composable () -> Unit)
 
 @Composable
 fun SettingsScreen(prefs: Prefs, openEnvironment: () -> Unit, stopAll: () -> Unit) {
+    val ctx = LocalContext.current
     @Composable
     fun choice(title: String, options: List<String>, selected: String, pick: (String) -> Unit) {
         Text(title, color = MaterialTheme.colorScheme.primary)
@@ -111,7 +114,10 @@ fun SettingsScreen(prefs: Prefs, openEnvironment: () -> Unit, stopAll: () -> Uni
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("Show shell keys")
-            Switch(prefs.showShellKeys, { prefs.save(showShellKeys = it) })
+            Switch(prefs.showShellKeys, {
+                prefs.save(showShellKeys = it)
+                Toast.makeText(ctx, "Restart the app to apply", Toast.LENGTH_SHORT).show()
+            })
         }
         HorizontalDivider()
         OutlinedButton(onClick = openEnvironment) { Text("Linux environment") }

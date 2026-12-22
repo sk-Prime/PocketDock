@@ -157,7 +157,6 @@ class MainActivity : ComponentActivity() {
                 }
                 if (current?.type == "server") Nav(R.drawable.ic_log, if (log) "Web" else "Log", log) { log = !log }
                 Nav(R.drawable.ic_add, "Add", false) { picker.launch(arrayOf("application/zip", "application/octet-stream")) }
-                if (current != null) Nav(R.drawable.ic_settings, "Settings", false) { leave(); recents = false; settings = true }
             }
         }
 
