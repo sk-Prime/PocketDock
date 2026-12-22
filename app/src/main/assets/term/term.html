@@ -1,5 +1,4 @@
 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="xterm.css">
 <style>
 html,body{height:100%;margin:0;background:var(--bg,#000);color:var(--fg,#ececf1)}
 body{display:flex;flex-direction:column}
@@ -8,13 +7,17 @@ body{display:flex;flex-direction:column}
 #k.hidden{display:none}
 button{flex:1;padding:10px 0;background:var(--btn,#2a2a2a);color:var(--fg,#ececf1);border:1px solid var(--border,#444);border-radius:6px;font:inherit}
 button:active{opacity:.7}
+.xterm .xterm-viewport,.xterm .composition-view{background-color:var(--bg,#000)!important}
 </style>
-<div id="d"></div><div id="k"></div>
-<script src="xterm.js"></script><script src="fit.js"></script>
 <script>
 const p=new URLSearchParams(location.search);
 const bg=p.get('bg')||'#000000',fg=p.get('fg')||'#ececf1',btn=p.get('btn')||'#2a2a2a',border=p.get('border')||'#444444',cursor=p.get('cursor')||fg;
 const r=document.documentElement.style;r.setProperty('--bg',bg);r.setProperty('--fg',fg);r.setProperty('--btn',btn);r.setProperty('--border',border);
+</script>
+<link rel="stylesheet" href="xterm.css">
+<div id="d"></div><div id="k"></div>
+<script src="xterm.js"></script><script src="fit.js"></script>
+<script>
 document.body.style.background=bg;
 const t=new Terminal({fontSize:13,theme:{background:bg,foreground:fg,cursor:cursor,selectionBackground:border}}),f=new FitAddon.FitAddon();t.loadAddon(f);t.open(d);
 if(p.get('keys')==='0')k.classList.add('hidden');

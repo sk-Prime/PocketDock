@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         val store = AppStore(this).apply { installSample() }
         val prefs = Prefs(this)
         val sessions = Sessions(this, prefs)
+        window.decorView.setBackgroundColor(android.graphics.Color.parseColor(termStyle(this, prefs).bg))
         setContent { DockTheme(this, prefs) { Surface(Modifier.fillMaxSize()) { Dock(store, sessions, prefs) } } }
     }
 

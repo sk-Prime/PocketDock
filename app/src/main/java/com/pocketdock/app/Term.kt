@@ -97,10 +97,12 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
     init {
         view.settings.javaScriptEnabled = true
         view.setBackgroundColor(android.graphics.Color.parseColor(style.bg))
+        view.visibility = android.view.View.INVISIBLE
         // Bridge is only on this bundled page, never on app pages
         view.addJavascriptInterface(this, "A")
         val q = "bg=${Uri.encode(style.bg)}&fg=${Uri.encode(style.fg)}&btn=${Uri.encode(style.btn)}&border=${Uri.encode(style.border)}&cursor=${Uri.encode(style.cursor)}&keys=${if (style.showKeys) 1 else 0}"
         view.loadUrl("file:///android_asset/term/term.html?$q")
+        view.postDelayed({ if (!closed) view.visibility = android.view.View.VISIBLE }, 1500)
         thread {
             try {
                 val r = Linux.start(activity, script, env)
@@ -134,7 +136,7 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
     private fun write(b: ByteArray) =
         view.evaluateJavascript("w('${Base64.encodeToString(b, Base64.NO_WRAP)}')", null)
 
-    @JavascriptInterface fun ready() { view.post { ready = true; write(log.toByteArray()) } }
+    @JavascriptInterface fun ready() { view.post { ready = true; write(log.toByteArray()); view.visibility = android.view.View.VISIBLE } }
     @JavascriptInterface fun size(cols: Int, rows: Int) { view.post { fd?.let { Pty.resize(it.fd, cols, rows) } } }
     @JavascriptInterface fun send(s: String) {
         view.post {
