@@ -8,7 +8,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.pocketdock.app"
-        minSdk = 29
+        minSdk = 28
         targetSdk = 28
         versionCode = 1
         versionName = "0.2.0"
