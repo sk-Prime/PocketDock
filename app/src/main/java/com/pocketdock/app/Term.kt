@@ -31,7 +31,7 @@ object Linux {
     private fun pdnCmd(c: Context): String {
         val pdn = q(pdnBin(c))
         return "pdn_run() { " +
-            "if [ -x $pdn ]; then \"$pdn\" \"\$@\"; " +
+            "if [ -x $pdn ]; then $pdn \"\$@\"; " +
             "elif [ -x /system/bin/linker64 ]; then echo \"[pocketdock] libpdn.so not executable, using linker64\" >&2; /system/bin/linker64 $pdn \"\$@\"; " +
             "else echo \"[pocketdock] pdn not found/executable: $pdn\" >&2; ls -l $pdn >&2 2>&1; return 126; fi; }"
     }
