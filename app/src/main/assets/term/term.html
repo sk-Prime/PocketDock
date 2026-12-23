@@ -23,8 +23,10 @@ const t=new Terminal({fontSize:13,theme:{background:bg,foreground:fg,cursor:curs
 if(p.get('keys')==='0')k.classList.add('hidden');
 let ctrl=false;
 t.onData(s=>{if(ctrl&&s.length==1){s=String.fromCharCode(s.toUpperCase().charCodeAt(0)&31);ctrl=false}A.send(s)});
-for(const[n,s]of[["Esc","\x1b"],["Tab","\t"],["Ctrl",""],["←","\x1b[D"],["↑","\x1b[A"],["↓","\x1b[B"],["→","\x1b[C"]]){
-const b=document.createElement("button");b.textContent=n;b.onclick=()=>{s?A.send(s):ctrl=true;t.focus()};k.append(b)}
+function copySel(){const s=t.getSelection(); if(s) A.copy(s); t.focus()}
+function pasteClip(){const s=A.paste(); if(s) A.send(s); t.focus()}
+for(const[n,fn]of[["Esc",()=>A.send("\x1b")],["Tab",()=>A.send("\t")],["Ctrl",()=>{ctrl=true}],["Copy",copySel],["Paste",pasteClip],["←",()=>A.send("\x1b[D")],["↑",()=>A.send("\x1b[A")],["↓",()=>A.send("\x1b[B")],["→",()=>A.send("\x1b[C")]]){
+const b=document.createElement("button");b.textContent=n;b.onclick=()=>{fn();t.focus()};k.append(b)}
 function w(b){t.write(Uint8Array.from(atob(b),c=>c.charCodeAt(0)))}
 function fit(){f.fit();A.size(t.cols,t.rows)}
 onresize=fit;fit();A.ready();setTimeout(fit,2000);

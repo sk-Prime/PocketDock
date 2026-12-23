@@ -1,6 +1,8 @@
 package com.pocketdock.app
 
 import android.app.*
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -26,12 +28,12 @@ object Linux {
     private fun pdnBin(c: Context): String = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
     private fun loaderBin(c: Context): String = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
 
-    // Prefer direct exec; fall back to linker64 for devices where extracted .so is not executable.
+    // Execute via linker64 first to avoid execve() permission denial on extracted .so.
     private fun pdnCmd(c: Context): String {
         val pdn = q(pdnBin(c))
         return "pdn_run() { " +
-            "if [ -x $pdn ]; then $pdn \"\$@\"; " +
-            "elif [ -x /system/bin/linker64 ]; then /system/bin/linker64 $pdn \"\$@\"; " +
+            "if [ -x /system/bin/linker64 ]; then /system/bin/linker64 $pdn \"\$@\"; " +
+            "elif [ -x $pdn ]; then $pdn \"\$@\"; " +
             "else echo \"[pocketdock] pdn not found/executable: $pdn\" >&2; ls -l $pdn >&2 2>&1; return 126; fi; }"
     }
 
@@ -84,9 +86,9 @@ object Linux {
         val pdnFile = File(pdn)
         val linker = File("/system/bin/linker64")
         val cmd = when {
-            pdnFile.canExecute() -> listOf(pdn, *args)
             linker.canExecute() -> listOf(linker.path, pdn, *args)
-            else -> listOf(pdn, *args)
+            pdnFile.canExecute() -> listOf(pdn, *args)
+            else -> listOf("/system/bin/linker64", pdn, *args)
         }
         val rootfsDir = File(c.filesDir, "pdn/rootfs")
         val tmp = File(c.cacheDir, "pdn-tmp").apply { mkdirs() }
@@ -134,7 +136,7 @@ object Linux {
 }
 
 /** One process plus its terminal view. All state is touched on the main thread. */
-class Term(activity: Activity, script: String?, env: Map<String, String>, val port: Int, private val file: File? = null, style: TermStyle = TermStyle("#000000", "#ECECF1", "#2a2a2a", "#444444", "#ECECF1", true), distro: String = "alpine") {
+class Term(private val activity: Activity, script: String?, env: Map<String, String>, val port: Int, private val file: File? = null, style: TermStyle = TermStyle("#000000", "#ECECF1", "#2a2a2a", "#444444", "#ECECF1", true), distro: String = "alpine") {
     val view = WebView(activity)
     @kotlin.jvm.Volatile var alive = true
         private set
@@ -174,11 +176,15 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
                 }
                 ParcelFileDescriptor.AutoCloseInputStream(f.dup()).use { input ->
                     val buf = ByteArray(4096)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        val chunk = buf.copyOf(n)
-                        view.post { output(chunk) }
+                    try {
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            val chunk = buf.copyOf(n)
+                            view.post { output(chunk) }
+                        }
+                    } catch (_: java.io.IOException) {
+                        // PTY master reads can throw EIO when the slave side closes.
                     }
                 }
                 view.post { alive = false; output("\r\n[process exited]\r\n".toByteArray()) }
@@ -213,6 +219,16 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
             val f = fd ?: return@post
             if (alive) runCatching { java.io.FileOutputStream(f.fileDescriptor).write(s.toByteArray()) }
         }
+    }
+    @JavascriptInterface fun copy(text: String) {
+        if (text.isEmpty()) return
+        val clip = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clip.setPrimaryClip(ClipData.newPlainText("Terminal", text))
+    }
+    @JavascriptInterface fun paste(): String {
+        val clip = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val item = clip.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: return ""
+        return item.coerceToText(activity)?.toString().orEmpty()
     }
 
     fun close() {
