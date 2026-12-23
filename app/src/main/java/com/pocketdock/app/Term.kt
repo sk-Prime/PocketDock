@@ -26,12 +26,12 @@ object Linux {
     private fun pdnBin(c: Context): String = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
     private fun loaderBin(c: Context): String = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
 
-    // Execute via linker64 to avoid execve() permission issues on the extracted .so.
+    // Prefer direct exec; fall back to linker64 for devices where extracted .so is not executable.
     private fun pdnCmd(c: Context): String {
         val pdn = q(pdnBin(c))
         return "pdn_run() { " +
-            "if [ -x /system/bin/linker64 ]; then /system/bin/linker64 $pdn \"\$@\"; " +
-            "elif [ -x $pdn ]; then $pdn \"\$@\"; " +
+            "if [ -x $pdn ]; then $pdn \"\$@\"; " +
+            "elif [ -x /system/bin/linker64 ]; then /system/bin/linker64 $pdn \"\$@\"; " +
             "else echo \"[pocketdock] pdn not found/executable: $pdn\" >&2; ls -l $pdn >&2 2>&1; return 126; fi; }"
     }
 
@@ -55,7 +55,9 @@ object Linux {
         File(c.filesDir, "rootfs").takeIf { it.exists() }?.let { runCatching { rm(it) } }
         val inst = "pocket"
         val bind = "--bind ${q(apps.path + ":/apps")}"
-        val installed = File(rootfsDir, inst).isDirectory
+        val root = File(rootfsDir, inst)
+        val marker = File(root, ".pocketdock-ready")
+        val installed = marker.isFile || File(root, "bin/sh").exists() || File(root, "usr/bin/env").exists()
         val guestEnv = buildString {
             env.forEach { (k, v) -> append(" --env ${q("$k=$v")}") }
             append(" --env ${q("TERM=xterm-256color")}")
@@ -64,7 +66,7 @@ object Linux {
             "pdn_run login $inst $bind$guestEnv"
         else
             "pdn_run exec $inst $bind$guestEnv -- /bin/sh -lc ${q(script)}"
-        val install = "pdn_run install ${q(distro)} --name $inst --mirror auto"
+        val install = "pdn_run install ${q(distro)} --name $inst --mirror auto && mkdir -p ${q(root.path)} && touch ${q(marker.path)}"
         val cmd = pdnCmd(c) + "; " + (if (installed) run else "$install && $run")
         return Pty.start(arrayOf("/system/bin/sh", "-c", cmd), hostEnv(c, rootfsDir, tmp))
     }
@@ -79,9 +81,13 @@ object Linux {
 
     private fun pdnProcess(c: Context, vararg args: String): ProcessBuilder {
         val pdn = pdnBin(c)
+        val pdnFile = File(pdn)
         val linker = File("/system/bin/linker64")
-        val cmd = if (linker.canExecute()) listOf(linker.path, pdn, *args)
-        else listOf(pdn, *args)
+        val cmd = when {
+            pdnFile.canExecute() -> listOf(pdn, *args)
+            linker.canExecute() -> listOf(linker.path, pdn, *args)
+            else -> listOf(pdn, *args)
+        }
         val rootfsDir = File(c.filesDir, "pdn/rootfs")
         val tmp = File(c.cacheDir, "pdn-tmp").apply { mkdirs() }
         val p = ProcessBuilder(cmd)
@@ -130,13 +136,15 @@ object Linux {
 /** One process plus its terminal view. All state is touched on the main thread. */
 class Term(activity: Activity, script: String?, env: Map<String, String>, val port: Int, private val file: File? = null, style: TermStyle = TermStyle("#000000", "#ECECF1", "#2a2a2a", "#444444", "#ECECF1", true), distro: String = "alpine") {
     val view = WebView(activity)
-    var alive = true
+    @kotlin.jvm.Volatile var alive = true
         private set
     private var pid = 0
     private var fd: ParcelFileDescriptor? = null
     private var ready = false
     private var closed = false
     private var log = ByteArrayOutputStream()
+    private var pendingCols = 0
+    private var pendingRows = 0
 
     init {
         view.settings.javaScriptEnabled = true
@@ -148,13 +156,24 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
         view.loadUrl("file:///android_asset/term/term.html?$q")
         view.postDelayed({ if (!closed) view.visibility = android.view.View.VISIBLE }, 1500)
         thread {
+            var pfd: ParcelFileDescriptor? = null
             try {
                 val r = Linux.start(activity, script, env, distro)
+                if (r.size < 2 || r[0] <= 0 || r[1] < 0) throw RuntimeException("Failed to start PTY")
                 val f = ParcelFileDescriptor.adoptFd(r[1])
-                view.post { if (closed) Pty.stop(r[0]) else { pid = r[0]; fd = f } }
-                val input = ParcelFileDescriptor.AutoCloseInputStream(f.dup())
-                val buf = ByteArray(4096)
-                runCatching {
+                pfd = f
+                view.post {
+                    if (closed) {
+                        runCatching { Pty.stop(r[0]) }
+                        runCatching { f.close() }
+                    } else {
+                        pid = r[0]
+                        fd = f
+                        if (pendingCols > 0 && pendingRows > 0) runCatching { Pty.resize(f.fd, pendingCols, pendingRows) }
+                    }
+                }
+                ParcelFileDescriptor.AutoCloseInputStream(f.dup()).use { input ->
+                    val buf = ByteArray(4096)
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
@@ -164,7 +183,8 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
                 }
                 view.post { alive = false; output("\r\n[process exited]\r\n".toByteArray()) }
             } catch (e: Exception) {
-                view.post { alive = false; output("${e.message}\r\n".toByteArray()) }
+                runCatching { pfd?.close() }
+                view.post { alive = false; output("\r\n${e.message}\r\n".toByteArray()) }
             }
         }
     }
@@ -181,7 +201,13 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
         view.evaluateJavascript("w('${Base64.encodeToString(b, Base64.NO_WRAP)}')", null)
 
     @JavascriptInterface fun ready() { view.post { ready = true; write(log.toByteArray()); view.visibility = android.view.View.VISIBLE } }
-    @JavascriptInterface fun size(cols: Int, rows: Int) { view.post { fd?.let { Pty.resize(it.fd, cols, rows) } } }
+    @JavascriptInterface fun size(cols: Int, rows: Int) {
+        view.post {
+            pendingCols = cols
+            pendingRows = rows
+            fd?.let { runCatching { Pty.resize(it.fd, cols, rows) } }
+        }
+    }
     @JavascriptInterface fun send(s: String) {
         view.post {
             val f = fd ?: return@post
@@ -191,9 +217,10 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
 
     fun close() {
         closed = true
-        if (pid > 0) Pty.stop(pid)
+        val p = pid
         pid = 0
-        fd?.close()
+        if (p > 0) runCatching { Pty.stop(p) }
+        runCatching { fd?.close() }
         fd = null
         view.destroy()
     }

@@ -20,6 +20,7 @@ class Sessions(private val activity: Activity, private val prefsUi: Prefs) {
     private val views = mutableMapOf<String, WebView>()
     private val terms = mutableMapOf<String, Term>()
     private val prefs = activity.getSharedPreferences("perm", 0)
+    private val lock = Any()
 
     init { KeepAlive.stopAll = { closeAll() } }
     fun closeAll() = open.toList().forEach { close(it) }
@@ -35,36 +36,38 @@ class Sessions(private val activity: Activity, private val prefsUi: Prefs) {
         if (android.isNotEmpty()) activity.requestPermissions(android.toTypedArray(), 1)
     }
 
-    private fun term(app: MiniApp): Term = terms.getOrPut(app.id) {
-        activity.startForegroundService(Intent(activity, KeepAlive::class.java))
-        val style = termStyle(activity, prefsUi)
-        val distro = prefsUi.linuxDistro
-        if (app.type == "shell") return@getOrPut Term(activity, null, emptyMap(), 0, style = style, distro = distro)
-        val port = ServerSocket(0).use { it.localPort }
-        val base = "/apps/${app.id}"
-        val j = app.json
-        val setup = when (j.optString("runtime")) {
-            "python" -> when (distro) {
-                "ubuntu", "debian" -> "{ command -v python3 || { apt-get update && apt-get install -y python3 python3-pip python3-venv; }; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
-                "arch" -> "{ command -v python3 || { pacman -Sy --noconfirm python python-pip; }; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
-                else -> "{ command -v python3 || apk add python3 py3-pip; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
+    private fun term(app: MiniApp): Term = synchronized(lock) {
+        terms.getOrPut(app.id) {
+            activity.startForegroundService(Intent(activity, KeepAlive::class.java))
+            val style = termStyle(activity, prefsUi)
+            val distro = prefsUi.linuxDistro
+            if (app.type == "shell") return@getOrPut Term(activity, null, emptyMap(), 0, style = style, distro = distro)
+            val port = ServerSocket(0).use { it.localPort }
+            val base = "/apps/${app.id}"
+            val j = app.json
+            val setup = when (j.optString("runtime")) {
+                "python" -> when (distro) {
+                    "ubuntu", "debian" -> "{ command -v python3 || { apt-get update && apt-get install -y python3 python3-pip python3-venv; }; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
+                    "arch" -> "{ command -v python3 || { pacman -Sy --noconfirm python python-pip; }; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
+                    else -> "{ command -v python3 || apk add python3 py3-pip; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
+                }
+                "node" -> when (distro) {
+                    "ubuntu", "debian" -> "{ command -v node || { apt-get update && apt-get install -y nodejs npm; }; }"
+                    "arch" -> "{ command -v node || { pacman -Sy --noconfirm nodejs npm; }; }"
+                    else -> "{ command -v node || apk add nodejs npm; }"
+                }
+                else -> "true"
             }
-            "node" -> when (distro) {
-                "ubuntu", "debian" -> "{ command -v node || { apt-get update && apt-get install -y nodejs npm; }; }"
-                "arch" -> "{ command -v node || { pacman -Sy --noconfirm nodejs npm; }; }"
-                else -> "{ command -v node || apk add nodejs npm; }"
-            }
-            else -> "true"
+            val install = j.optString("install").ifBlank { "true" }
+            val script = "mkdir -p $base/data && cd $base/code && $setup && " +
+                "{ [ -f $base/installed ] || { ( $install\n ) && touch $base/installed; }; } && {\n${j.getString("start")}\n}"
+            val logs = File(activity.filesDir, "apps/${app.id}/logs").apply { mkdirs() }
+            logs.listFiles().orEmpty().sortedBy { it.name }.dropLast(4).forEach { it.delete() }
+            Term(activity, script, mapOf(
+                "PORT" to "$port", "HOST" to "127.0.0.1", "APP_DATA" to "$base/data",
+                "APP_TOKEN" to UUID.randomUUID().toString()
+            ), port, File(logs, "${System.currentTimeMillis()}.log"), style, distro)
         }
-        val install = j.optString("install").ifBlank { "true" }
-        val script = "mkdir -p $base/data && cd $base/code && $setup && " +
-            "{ [ -f $base/installed ] || { ( $install\n ) && touch $base/installed; }; } && {\n${j.getString("start")}\n}"
-        val logs = File(activity.filesDir, "apps/${app.id}/logs").apply { mkdirs() }
-        logs.listFiles().orEmpty().sortedBy { it.name }.dropLast(4).forEach { it.delete() }
-        Term(activity, script, mapOf(
-            "PORT" to "$port", "HOST" to "127.0.0.1", "APP_DATA" to "$base/data",
-            "APP_TOKEN" to UUID.randomUUID().toString()
-        ), port, File(logs, "${System.currentTimeMillis()}.log"), style, distro)
     }
 
     fun show(app: MiniApp) {
@@ -73,17 +76,20 @@ class Sessions(private val activity: Activity, private val prefsUi: Prefs) {
         open.drop(5).forEach { release(it.id) }
     }
 
-    fun view(app: MiniApp, log: Boolean): WebView =
-        if (app.type == "cli" || app.type == "shell" || (app.type == "server" && log)) term(app).view
-        else views.getOrPut(app.id) { create(app) }
+    fun view(app: MiniApp, log: Boolean): WebView {
+        if (app.type == "cli" || app.type == "shell" || (app.type == "server" && log)) return term(app).view
+        synchronized(lock) { views[app.id] }?.let { return it }
+        return create(app)
+    }
 
     private fun create(app: MiniApp): WebView {
+        synchronized(lock) { views[app.id] }?.let { return it }
         val host = "${app.id}.appassets.androidplatform.net"
         val loader = WebViewAssetLoader.Builder().setDomain(host)
             .addPathHandler("/", WebViewAssetLoader.InternalStoragePathHandler(activity, app.dir))
             .build()
         val server = if (app.type == "server") term(app) else null
-        return WebView(activity).apply {
+        val web = WebView(activity).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
@@ -125,37 +131,52 @@ class Sessions(private val activity: Activity, private val prefsUi: Prefs) {
                 override fun onGeolocationPermissionsShowPrompt(origin: String, cb: GeolocationPermissions.Callback) =
                     cb.invoke(origin, "location" in granted(app.id) && (host in origin || "127.0.0.1" in origin), false)
             }
-            if (server == null) loadUrl("https://$host/${app.entry}")
-            else {
-                loadData("Starting. Tap Log to watch progress.", "text/plain", "utf-8")
-                val web = this
-                thread {
-                    while (server.alive && views[app.id] === web) {
-                        if (runCatching { Socket("127.0.0.1", server.port).close() }.isSuccess) {
-                            web.post { if (views[app.id] === web) web.loadUrl("http://127.0.0.1:${server.port}/") }
-                            break
+        }
+        synchronized(lock) {
+            val existing = views[app.id]
+            if (existing != null) {
+                web.destroy()
+                return existing
+            }
+            views[app.id] = web
+        }
+        if (server == null) {
+            web.loadUrl("https://$host/${app.entry}")
+        } else {
+            web.loadData("Starting. Tap Log to watch progress.", "text/plain", "utf-8")
+            thread {
+                while (server.alive && synchronized(lock) { views[app.id] === web }) {
+                    if (runCatching { Socket("127.0.0.1", server.port).close() }.isSuccess) {
+                        web.post {
+                            if (synchronized(lock) { views[app.id] === web }) {
+                                web.loadUrl("http://127.0.0.1:${server.port}/")
+                            }
                         }
-                        Thread.sleep(700)
+                        break
                     }
+                    Thread.sleep(700)
                 }
             }
         }
+        return web
     }
 
     fun snapshot(app: MiniApp) {
-        val v = views[app.id] ?: terms[app.id]?.view ?: return
+        val v = synchronized(lock) { views[app.id] ?: terms[app.id]?.view } ?: return
         if (v.width == 0 || v.height == 0) return
         val bitmap = Bitmap.createBitmap(v.width / 3, v.height / 3, Bitmap.Config.RGB_565)
         Canvas(bitmap).apply { scale(1f / 3, 1f / 3); translate(-v.scrollX.toFloat(), -v.scrollY.toFloat()); v.draw(this) }
         thumbs[app.id] = bitmap
     }
 
-    private fun release(id: String) { views.remove(id)?.destroy() }
+    private fun release(id: String) { synchronized(lock) { views.remove(id) }?.destroy() }
 
     fun close(app: MiniApp) {
         release(app.id)
-        terms.remove(app.id)?.close()
-        if (terms.isEmpty()) activity.stopService(Intent(activity, KeepAlive::class.java))
+        val term = synchronized(lock) { terms.remove(app.id) }
+        term?.close()
+        val empty = synchronized(lock) { terms.isEmpty() }
+        if (empty) activity.stopService(Intent(activity, KeepAlive::class.java))
         thumbs.remove(app.id)
         open.removeAll { it.id == app.id }
     }
