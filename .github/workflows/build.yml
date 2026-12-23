@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           R=https://packages.termux.dev/apt/termux-main
           curl -fL -o Packages $R/dists/stable/main/binary-aarch64/Packages
-          for p in proot libtalloc; do
+          for p in proot libtalloc libandroid-shmem; do
             read -r file sum < <(awk -v p="$p" '$1=="Package:"{on=($2==p)} on&&$1=="Filename:"{f=$2} on&&$1=="SHA256:"{h=$2} END{print f, h}' Packages)
             curl -fL -o $p.deb "$R/$file"
             echo "$sum  $p.deb" | sha256sum -c
@@ -34,7 +34,15 @@ jobs:
           cp $U/bin/proot $J/libproot.so
           cp $U/libexec/proot/loader $J/libproot-loader.so
           cp -L $U/lib/libtalloc.so.2 app/src/main/assets/talloc.bin
-          readelf -d $J/libproot.so | grep NEEDED
+          cp -L $U/lib/libandroid-shmem.so app/src/main/assets/shmem.bin
+          # Fail the build if proot or its libraries need something we do not ship
+          for f in $J/libproot.so $U/lib/libtalloc.so.2 $U/lib/libandroid-shmem.so; do
+            for n in $(readelf -d $f | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+              case $n in libc.so|libdl.so|libm.so|liblog.so|libtalloc.so.2|libandroid-shmem.so) ;;
+                *) echo "Missing library: $n needed by $f"; exit 1 ;;
+              esac
+            done
+          done
       - name: Use a fixed signing key if provided
         env: {KEY: "${{ secrets.DEBUG_KEYSTORE_BASE64 }}"}
         run: if [ -n "$KEY" ]; then mkdir -p ~/.android; echo "$KEY" | base64 -d > ~/.android/debug.keystore; fi

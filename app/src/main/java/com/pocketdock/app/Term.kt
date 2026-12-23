@@ -70,7 +70,9 @@ object Linux {
     fun start(c: Context, script: String?, env: Map<String, String>): IntArray {
         val native = c.applicationInfo.nativeLibraryDir
         val lib = File(c.filesDir, "lib").apply { mkdirs() }
-        c.assets.open("talloc.bin").use { i -> File(lib, "libtalloc.so.2").outputStream().use { i.copyTo(it) } }
+        for ((asset, name) in listOf("talloc.bin" to "libtalloc.so.2", "shmem.bin" to "libandroid-shmem.so")) {
+            c.assets.open(asset).use { i -> File(lib, name).outputStream().use { i.copyTo(it) } }
+        }
         val args = mutableListOf(
             "$native/libproot.so", "--kill-on-exit", "--link2symlink", "-0",
             "-r", rootfs(c).path, "-b", "/dev", "-b", "/proc", "-b", "/sys",
