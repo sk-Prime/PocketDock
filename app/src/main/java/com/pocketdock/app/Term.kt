@@ -36,7 +36,7 @@ object Linux {
         val hostEnv = arrayOf(
             "PDN_ROOTFS_DIR=${rootfsDir.path}",
             "PROOT_TMP_DIR=${tmp.path}",
-            "PROOT_LOADER=${loader.path}",
+            "PROOT_LOADER=$loader",
             "TMPDIR=${tmp.path}",
             "HOME=${c.filesDir.path}",
             "TERM=xterm-256color",
