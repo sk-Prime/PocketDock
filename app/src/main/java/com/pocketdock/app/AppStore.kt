@@ -35,7 +35,7 @@ class AppStore(private val context: Context) {
         return f
     }
 
-    fun install(input: InputStream): MiniApp {
+    fun install(input: InputStream) {
         val temp = File(context.cacheDir, "import").apply { deleteRecursively(); mkdirs() }
         try {
             var total = 0L
@@ -43,9 +43,7 @@ class AppStore(private val context: Context) {
                 val buffer = ByteArray(8192)
                 while (true) {
                     val e = zip.nextEntry ?: break
-                    val name = e.name.trimStart('/').trimEnd('/')
-                    if (name.isEmpty() || name == ".") continue
-                    val out = inside(temp, name)
+                    val out = inside(temp, e.name)
                     if (e.isDirectory) { out.mkdirs(); continue }
                     out.parentFile?.mkdirs()
                     out.outputStream().use { o ->
@@ -64,27 +62,10 @@ class AppStore(private val context: Context) {
             target.deleteRecursively()
             File(root, "${app.id}/installed").delete()
             target.parentFile?.mkdirs()
-            moveDir(temp, target)
-            return app
+            require(temp.renameTo(target)) { "Could not save app" }
         } finally {
             temp.deleteRecursively()
         }
-    }
-
-    private fun moveDir(src: File, dst: File) {
-        if (src.renameTo(dst)) return
-        if (dst.exists()) dst.deleteRecursively()
-        dst.mkdirs()
-        src.walkTopDown().forEach { f ->
-            val rel = f.relativeTo(src).path
-            if (rel.isEmpty()) return@forEach
-            val out = File(dst, rel)
-            if (f.isDirectory) out.mkdirs() else {
-                out.parentFile?.mkdirs()
-                f.copyTo(out, overwrite = true)
-            }
-        }
-        require(File(dst, "app.json").isFile) { "Could not save app" }
     }
 
     fun delete(app: MiniApp) { Linux.rm(File(root, app.id)) }

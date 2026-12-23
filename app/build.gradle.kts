@@ -8,14 +8,14 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.pocketdock.app"
-        minSdk = 28
+        minSdk = 29
         targetSdk = 28
         versionCode = 1
         versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libproot*.so" } }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

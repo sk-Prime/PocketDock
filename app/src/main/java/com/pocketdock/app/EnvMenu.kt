@@ -9,9 +9,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlin.concurrent.thread
 
-/** Back up, restore or reset the PDN Linux environment. All sessions are closed first. */
+/** Back up, restore or reset Alpine. All sessions are closed first. */
 @Composable
-fun EnvMenu(activity: ComponentActivity, show: Boolean, distro: String, closeAll: () -> Unit, dismiss: () -> Unit) {
+fun EnvMenu(activity: ComponentActivity, show: Boolean, closeAll: () -> Unit, dismiss: () -> Unit) {
     var confirmReset by remember { mutableStateOf(false) }
     fun run(name: String, work: () -> Unit) {
         closeAll()
@@ -41,7 +41,7 @@ fun EnvMenu(activity: ComponentActivity, show: Boolean, distro: String, closeAll
                 TextButton(onClick = {
                     if (confirmReset) { confirmReset = false; run("Reset") { Linux.reset(activity) } }
                     else confirmReset = true
-                }) { Text(if (confirmReset) "Tap again to erase and reinstall $distro" else "Reset") }
+                }) { Text(if (confirmReset) "Tap again to erase Alpine" else "Reset") }
             }
         },
         confirmButton = { TextButton(onClick = { confirmReset = false; dismiss() }) { Text("Close") } }

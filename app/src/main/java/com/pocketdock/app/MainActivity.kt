@@ -44,9 +44,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = AppStore(this).apply { installSample() }
+        val sessions = Sessions(this)
         val prefs = Prefs(this)
-        val sessions = Sessions(this, prefs)
-        window.decorView.setBackgroundColor(android.graphics.Color.parseColor(termStyle(this, prefs).bg))
         setContent { DockTheme(this, prefs) { Surface(Modifier.fillMaxSize()) { Dock(store, sessions, prefs) } } }
     }
 
@@ -61,14 +60,13 @@ class MainActivity : ComponentActivity() {
         var settings by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         SideEffect { if (current != null && sessions.open.none { it.id == current?.id }) current = null }
-        EnvMenu(this, env, prefs.linuxDistro, { sessions.closeAll(); current = null }) { env = false }
+        EnvMenu(this, env, { sessions.closeAll(); current = null }) { env = false }
 
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             runCatching { contentResolver.openInputStream(uri)!!.use { store.install(it) } }
-                .onSuccess { imported ->
-                    sessions.open.toList().filter { it.id == imported.id }.forEach { sessions.close(it) }
-                    if (current?.id == imported.id) current = null
+                .onSuccess {
+                    sessions.open.toList().forEach { sessions.close(it) }
                     apps = store.list()
                 }
                 .onFailure { Toast.makeText(this, "Import failed: ${it.message}", Toast.LENGTH_LONG).show() }
@@ -159,6 +157,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (current?.type == "server") Nav(R.drawable.ic_log, if (log) "Web" else "Log", log) { log = !log }
                 Nav(R.drawable.ic_add, "Add", false) { picker.launch(arrayOf("application/zip", "application/octet-stream")) }
+                if (current != null) Nav(R.drawable.ic_settings, "Settings", false) { leave(); recents = false; settings = true }
             }
         }
 

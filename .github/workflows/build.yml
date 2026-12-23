@@ -10,19 +10,31 @@ jobs:
         with: {distribution: temurin, java-version: 17}
       - uses: gradle/actions/setup-gradle@v5
         with: {gradle-version: '8.9'}
-      - name: Fetch PDN and xterm.js
+      - name: Fetch proot, Alpine, xterm.js
         run: |
-          M=app/src/main; X=https://cdn.jsdelivr.net/npm; P=https://github.com/EMERLADD/proot-distro-nolib/releases/download/v1.3.0
+          M=app/src/main; X=https://cdn.jsdelivr.net/npm
           mkdir -p $M/jniLibs/arm64-v8a $M/assets/term
-          curl -fL -o $M/jniLibs/arm64-v8a/libpdn.so $P/libpdn.so
-          curl -fL -o $M/jniLibs/arm64-v8a/libproot-loader.so $P/libproot-loader.so
-          curl -fL -o /tmp/SHA256SUMS $P/SHA256SUMS
-          grep 'libpdn.so' /tmp/SHA256SUMS | awk '{print $1"  libpdn.so"}' > /tmp/check.txt
-          grep 'libproot-loader.so' /tmp/SHA256SUMS | awk '{print $1"  libproot-loader.so"}' >> /tmp/check.txt
-          (cd $M/jniLibs/arm64-v8a && sha256sum -c /tmp/check.txt)
+          curl -fL -o $M/assets/alpine.bin https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz
           curl -fL -o $M/assets/term/xterm.js $X/xterm@5.3.0/lib/xterm.js
           curl -fL -o $M/assets/term/xterm.css $X/xterm@5.3.0/css/xterm.css
           curl -fL -o $M/assets/term/fit.js $X/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js
+      - name: Fetch Android-adapted proot (Termux build)
+        run: |
+          set -euo pipefail
+          R=https://packages.termux.dev/apt/termux-main
+          curl -fL -o Packages $R/dists/stable/main/binary-aarch64/Packages
+          for p in proot libtalloc; do
+            read -r file sum < <(awk -v p="$p" '$1=="Package:"{on=($2==p)} on&&$1=="Filename:"{f=$2} on&&$1=="SHA256:"{h=$2} END{print f, h}' Packages)
+            curl -fL -o $p.deb "$R/$file"
+            echo "$sum  $p.deb" | sha256sum -c
+            dpkg-deb -x $p.deb termux
+          done
+          U=termux/data/data/com.termux/files/usr
+          J=app/src/main/jniLibs/arm64-v8a
+          cp $U/bin/proot $J/libproot.so
+          cp $U/libexec/proot/loader $J/libproot-loader.so
+          cp -L $U/lib/libtalloc.so.2 app/src/main/assets/talloc.bin
+          readelf -d $J/libproot.so | grep NEEDED
       - name: Use a fixed signing key if provided
         env: {KEY: "${{ secrets.DEBUG_KEYSTORE_BASE64 }}"}
         run: if [ -n "$KEY" ]; then mkdir -p ~/.android; echo "$KEY" | base64 -d > ~/.android/debug.keystore; fi
