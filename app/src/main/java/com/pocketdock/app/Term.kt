@@ -221,7 +221,7 @@ class KeepAlive : Service() {
         val stop = PendingIntent.getService(this, 0, Intent(this, KeepAlive::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("run", "Running apps", NotificationManager.IMPORTANCE_LOW))
-        startForeground(1, Notification.Builder(this, "run").setSmallIcon(R.drawable.icon)
+        startForeground(1, Notification.Builder(this, "run").setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("PocketDock apps are running")
             .addAction(Notification.Action.Builder(null, "Stop all", stop).build()).build())
         return START_NOT_STICKY
