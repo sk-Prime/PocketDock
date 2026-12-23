@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +61,12 @@ class MainActivity : ComponentActivity() {
         var settings by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         SideEffect { if (current != null && sessions.open.none { it.id == current?.id }) current = null }
+        // The window shows through while the keyboard slides, so match it to what is on screen
+        val page = MaterialTheme.colorScheme.background.toArgb()
+        val terminal = current?.type in listOf("shell", "cli") || (log && current?.type == "server")
+        SideEffect {
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (terminal) TermStyle.color() else page))
+        }
         EnvMenu(this, env, { sessions.closeAll(); current = null }) { env = false }
 
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

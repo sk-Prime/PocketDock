@@ -105,7 +105,8 @@ object TermStyle {
     var toggleKeys: () -> Unit = {}
     fun update(value: String) { json = value; views.forEach { paint(it); apply(it) } }
     // A WebView is white until its page draws, so color it first
-    fun paint(v: WebView) = v.setBackgroundColor(Color.parseColor(org.json.JSONObject(json).optString("bg", "#000000")))
+    fun color() = Color.parseColor(org.json.JSONObject(json).optString("bg", "#000000"))
+    fun paint(v: WebView) = v.setBackgroundColor(color())
     fun apply(v: WebView) = v.evaluateJavascript("window.cfg&&cfg($json)", null)
 }
 
