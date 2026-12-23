@@ -1,6 +1,7 @@
 package com.pocketdock.app
 
 import android.content.Context
+import android.graphics.Color
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import org.json.JSONObject
@@ -15,7 +16,21 @@ object DockStyle {
         if (value.toString() == theme.toString()) return
         theme = value
         version++
-        views.forEach { apply(it) }
+        views.forEach { paint(it); apply(it) }
+    }
+
+    /** A WebView is white until its page draws, so color it from the theme first. */
+    fun paint(v: WebView) {
+        val hex = theme.optJSONObject("colors")?.optString("bg").orEmpty()
+        v.setBackgroundColor(runCatching { Color.parseColor(hex) }.getOrDefault(Color.BLACK))
+    }
+
+    /** Placeholder page shown while a server app starts, colored from the theme. */
+    fun starting(): String {
+        val colors = theme.optJSONObject("colors") ?: return "Starting. Tap Log to watch progress."
+        val bg = colors.optString("bg", "#000000")
+        val fg = colors.optString("text", "#FFFFFF")
+        return "<body style=\"background:$bg;color:$fg;font-family:sans-serif;padding:16px\">Starting. Tap Log to watch progress.</body>"
     }
 
     /** Sets window.dockTheme, reloads dock.css and fires "dockthemechange". */

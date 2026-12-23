@@ -83,6 +83,7 @@ class Sessions(private val activity: Activity) {
             // Files change under us when an app is updated or linked to a folder
             if (server == null) settings.cacheMode = WebSettings.LOAD_NO_CACHE
             DockStyle.views.add(this)
+            DockStyle.paint(this)
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
                     val own = if (server == null) r.url.host == host
@@ -126,7 +127,7 @@ class Sessions(private val activity: Activity) {
             }
             if (server == null) loadUrl("https://$host/${app.entry}")
             else {
-                loadData("Starting. Tap Log to watch progress.", "text/plain", "utf-8")
+                loadData(DockStyle.starting(), "text/html", "utf-8")
                 val web = this
                 thread {
                     while (server.alive) {
