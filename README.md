@@ -83,7 +83,7 @@ Variables: `--dock-bg`, `--dock-surface`, `--dock-text`, `--dock-muted`, `--dock
 For scripts, `GET /_dock/theme.json` returns `{dark, accent, mode, colors}`. After load, the same object is in
 `window.dockTheme`, and a `dockthemechange` event fires on load and on every change.
 
-For desktop development, copy `app/src/main/assets/dock/dock.css` into your app. See `examples/kit`.
+For desktop development, copy `app/src/main/assets/dock/dock.css` into your app.
 
 ## Shell
 - **Select** shows the output as selectable text; long press to copy, or use **Copy all**.
