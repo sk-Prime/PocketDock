@@ -26,13 +26,12 @@ object Linux {
     private fun pdnBin(c: Context): String = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
     private fun loaderBin(c: Context): String = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
 
-    // Native libs should be executed from nativeLibraryDir. As a fallback (some
-    // installs/devices yield a non-executable extracted lib), run via linker64.
+    // Execute via linker64 to avoid execve() permission issues on the extracted .so.
     private fun pdnCmd(c: Context): String {
         val pdn = q(pdnBin(c))
         return "pdn_run() { " +
-            "if [ -x $pdn ]; then $pdn \"\$@\"; " +
-            "elif [ -x /system/bin/linker64 ]; then echo \"[pocketdock] libpdn.so not executable, using linker64\" >&2; /system/bin/linker64 $pdn \"\$@\"; " +
+            "if [ -x /system/bin/linker64 ]; then /system/bin/linker64 $pdn \"\$@\"; " +
+            "elif [ -x $pdn ]; then $pdn \"\$@\"; " +
             "else echo \"[pocketdock] pdn not found/executable: $pdn\" >&2; ls -l $pdn >&2 2>&1; return 126; fi; }"
     }
 
@@ -80,9 +79,9 @@ object Linux {
 
     private fun pdnProcess(c: Context, vararg args: String): ProcessBuilder {
         val pdn = pdnBin(c)
-        val pdnFile = File(pdn)
-        val cmd = if (pdnFile.canExecute()) listOf(pdn, *args)
-        else listOf("/system/bin/linker64", pdn, *args)
+        val linker = File("/system/bin/linker64")
+        val cmd = if (linker.canExecute()) listOf(linker.path, pdn, *args)
+        else listOf(pdn, *args)
         val rootfsDir = File(c.filesDir, "pdn/rootfs")
         val tmp = File(c.cacheDir, "pdn-tmp").apply { mkdirs() }
         val p = ProcessBuilder(cmd)
