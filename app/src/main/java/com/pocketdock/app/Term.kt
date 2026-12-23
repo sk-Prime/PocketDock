@@ -38,16 +38,21 @@ object Linux {
         tar("-xzf", file.path, "-C", tmp.path)
         file.delete()
         check(File(tmp, "bin/busybox").isFile) { "Not an Alpine environment" }
+        dns(tmp)
         val dir = File(c.filesDir, "rootfs")
         rm(dir)
         check(tmp.renameTo(dir)) { "Could not save Alpine" }
     }
 
+    private fun dns(root: File) {
+        val conf = File(root, "etc/resolv.conf")
+        if (conf.length() == 0L) runCatching { conf.writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n") }
+    }
+
     @Synchronized private fun rootfs(c: Context): File {
         val dir = File(c.filesDir, "rootfs")
-        if (dir.isDirectory) return dir
-        c.assets.open("alpine.bin").use { unpack(c, it) }
-        File(dir, "etc/resolv.conf").writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
+        if (!dir.isDirectory) c.assets.open("alpine.bin").use { unpack(c, it) }
+        dns(dir)
         return dir
     }
 
@@ -91,12 +96,14 @@ object Linux {
 /** One process plus its terminal view. All state is touched on the main thread. */
 class Term(activity: Activity, script: String?, env: Map<String, String>, val port: Int, private val file: File? = null) {
     val view = WebView(activity)
-    var alive = true
+    @Volatile var alive = true
         private set
     private var pid = 0
     private var fd: ParcelFileDescriptor? = null
     private var ready = false
     private var closed = false
+    private var cols = 0
+    private var rows = 0
     private var log = ByteArrayOutputStream()
 
     init {
@@ -107,16 +114,22 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
         thread {
             try {
                 val r = Linux.start(activity, script, env)
+                check(r[0] > 0) { "Could not start a terminal process" }
                 val f = ParcelFileDescriptor.adoptFd(r[1])
-                view.post { if (closed) Pty.stop(r[0]) else { pid = r[0]; fd = f } }
                 val input = ParcelFileDescriptor.AutoCloseInputStream(f.dup())
+                view.post {
+                    if (closed) { Pty.stop(r[0]); f.close() }
+                    else { pid = r[0]; fd = f; applySize() }
+                }
                 val buf = ByteArray(4096)
                 runCatching {
-                    while (true) {
+                    input.use {
+                      while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
                         val chunk = buf.copyOf(n)
                         view.post { output(chunk) }
+                      }
                     }
                 }
                 view.post { alive = false; output("\r\n[process exited]\r\n".toByteArray()) }
@@ -137,8 +150,10 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
     private fun write(b: ByteArray) =
         view.evaluateJavascript("w('${Base64.encodeToString(b, Base64.NO_WRAP)}')", null)
 
+    private fun applySize() { val f = fd ?: return; if (cols > 0 && rows > 0) Pty.resize(f.fd, cols, rows) }
+
     @JavascriptInterface fun ready() { view.post { ready = true; write(log.toByteArray()) } }
-    @JavascriptInterface fun size(cols: Int, rows: Int) { view.post { fd?.let { Pty.resize(it.fd, cols, rows) } } }
+    @JavascriptInterface fun size(cols: Int, rows: Int) { view.post { this.cols = cols; this.rows = rows; applySize() } }
     @JavascriptInterface fun send(s: String) {
         view.post {
             val f = fd ?: return@post
@@ -148,6 +163,7 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
 
     fun close() {
         closed = true
+        alive = false
         if (pid > 0) Pty.stop(pid)
         pid = 0
         fd?.close()

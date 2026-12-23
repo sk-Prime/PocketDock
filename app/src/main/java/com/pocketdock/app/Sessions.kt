@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
 import android.webkit.*
 import androidx.compose.runtime.mutableStateListOf
 import androidx.webkit.WebViewAssetLoader
@@ -42,8 +44,8 @@ class Sessions(private val activity: Activity) {
         val base = "/apps/${app.id}"
         val j = app.json
         val setup = when (j.optString("runtime")) {
-            "python" -> "{ command -v python3 || apk add python3 py3-pip; } && { [ -x $base/env/bin/python ] || python3 -m venv $base/env; } && . $base/env/bin/activate"
-            "node" -> "{ command -v node || apk add nodejs npm; }"
+            "python" -> "{ { command -v python3 && command -v pip3; } || apk add python3 py3-pip; } && { [ -f $base/env/ok ] || { rm -rf $base/env && python3 -m venv $base/env && touch $base/env/ok; }; } && . $base/env/bin/activate"
+            "node" -> "{ { command -v node && command -v npm; } || apk add nodejs npm; }"
             else -> "true"
         }
         val install = j.optString("install").ifBlank { "true" }
@@ -120,9 +122,10 @@ class Sessions(private val activity: Activity) {
                 loadData("Starting. Tap Log to watch progress.", "text/plain", "utf-8")
                 val web = this
                 thread {
-                    while (server.alive && views[app.id] === web) {
+                    while (server.alive) {
                         if (runCatching { Socket("127.0.0.1", server.port).close() }.isSuccess) {
-                            web.post { if (views[app.id] === web) web.loadUrl("http://127.0.0.1:${server.port}/") }
+                            // Runs on the main thread after create() has returned and the view is stored
+                            Handler(Looper.getMainLooper()).post { if (views[app.id] === web) web.loadUrl("http://127.0.0.1:${server.port}/") }
                             break
                         }
                         Thread.sleep(700)

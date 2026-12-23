@@ -35,7 +35,8 @@ class AppStore(private val context: Context) {
         return f
     }
 
-    fun install(input: InputStream) {
+    /** Returns the id of the installed app. */
+    fun install(input: InputStream): String {
         val temp = File(context.cacheDir, "import").apply { deleteRecursively(); mkdirs() }
         try {
             var total = 0L
@@ -43,6 +44,8 @@ class AppStore(private val context: Context) {
                 val buffer = ByteArray(8192)
                 while (true) {
                     val e = zip.nextEntry ?: break
+                    // Some zip tools add a "./" entry for the root itself
+                    if (e.isDirectory && File(temp, e.name).canonicalPath == temp.canonicalPath) continue
                     val out = inside(temp, e.name)
                     if (e.isDirectory) { out.mkdirs(); continue }
                     out.parentFile?.mkdirs()
@@ -59,10 +62,18 @@ class AppStore(private val context: Context) {
             }
             val app = read(temp)
             val target = File(root, "${app.id}/code")
-            target.deleteRecursively()
-            File(root, "${app.id}/installed").delete()
             target.parentFile?.mkdirs()
-            require(temp.renameTo(target)) { "Could not save app" }
+            // Keep the old version until the new one is in place
+            val old = File(root, "${app.id}/code.old")
+            Linux.rm(old)
+            if (target.exists()) require(target.renameTo(old)) { "Could not replace app" }
+            if (!temp.renameTo(target)) {
+                old.renameTo(target)
+                error("Could not save app")
+            }
+            Linux.rm(old)
+            File(root, "${app.id}/installed").delete()
+            return app.id
         } finally {
             temp.deleteRecursively()
         }

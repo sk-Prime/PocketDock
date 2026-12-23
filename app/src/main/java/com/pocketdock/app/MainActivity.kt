@@ -65,8 +65,8 @@ class MainActivity : ComponentActivity() {
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             runCatching { contentResolver.openInputStream(uri)!!.use { store.install(it) } }
-                .onSuccess {
-                    sessions.open.toList().forEach { sessions.close(it) }
+                .onSuccess { id ->
+                    sessions.open.filter { it.id == id }.forEach { sessions.close(it) }
                     apps = store.list()
                 }
                 .onFailure { Toast.makeText(this, "Import failed: ${it.message}", Toast.LENGTH_LONG).show() }
