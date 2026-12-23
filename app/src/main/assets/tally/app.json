@@ -1,0 +1,9 @@
+{
+  "manifestVersion": 1,
+  "id": "com.example.tally",
+  "title": "Tally",
+  "version": "1.1.0",
+  "type": "static",
+  "entry": "index.html",
+  "icon": "icon.png"
+}

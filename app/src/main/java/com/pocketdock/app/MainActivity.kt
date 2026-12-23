@@ -45,7 +45,7 @@ import kotlin.concurrent.thread
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val store = AppStore(this).apply { installSample() }
+        val store = AppStore(this).apply { installDefaultApp() }
         val sessions = Sessions(this)
         val prefs = Prefs(this)
         setContent { DockTheme(this, prefs) { Surface(Modifier.fillMaxSize()) { Dock(store, sessions, prefs) } } }

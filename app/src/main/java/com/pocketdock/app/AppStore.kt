@@ -103,13 +103,15 @@ class AppStore(private val context: Context) {
 
     fun delete(app: MiniApp) { Linux.rm(File(root, app.id)) }
 
-    fun installSample() {
+    fun installDefaultApp() {
         val prefs = context.getSharedPreferences("main", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("sample", false)) return
-        val dir = File(root, "sample.counter/code").apply { mkdirs() }
-        for (name in listOf("app.json", "index.html")) {
-            context.assets.open("sample/$name").use { i -> File(dir, name).outputStream().use { i.copyTo(it) } }
+        if (prefs.getBoolean("sample_tally", false)) return
+        val dir = File(root, "com.example.tally/code").apply { mkdirs() }
+        for (name in listOf("app.json", "index.html", "script.js", "style.css", "icon.png")) {
+            context.assets.open("tally/$name").use { i -> File(dir, name).outputStream().use { i.copyTo(it) } }
         }
-        prefs.edit().putBoolean("sample", true).apply()
+        // First run after upgrade: drop the old bundled Counter
+        Linux.rm(File(root, "sample.counter"))
+        prefs.edit().putBoolean("sample_tally", true).apply()
     }
 }
