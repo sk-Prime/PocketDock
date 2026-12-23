@@ -1,0 +1,41 @@
+/* PocketDock UI kit. Use it with:  <link rel="stylesheet" href="/_dock/dock.css">
+   PocketDock appends the current theme to this file. The values below are
+   fallbacks, so a copy of this file also works in a desktop browser. */
+:root {
+  --dock-bg: #fbfbfe; --dock-surface: #f1f2fb; --dock-text: #1b1b21; --dock-muted: #67676e;
+  --dock-border: #d5d6de; --dock-primary: #4f5bd5; --dock-on-primary: #ffffff;
+  --dock-tint: #e2e4f8; --dock-danger: #c62828; --dock-radius: 12px; color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--dock-bg); color: var(--dock-text); font: 16px/1.5 system-ui, sans-serif; }
+h1, h2, h3 { line-height: 1.25; margin: .6em 0 .4em; }
+h1 { color: var(--dock-primary); font-size: 1.7rem; }
+a { color: var(--dock-primary); }
+hr { border: 0; border-top: 1px solid var(--dock-border); }
+
+button, input[type=submit], input[type=button] {
+  font: inherit; min-height: 44px; padding: 8px 20px; border: 1px solid transparent; border-radius: 999px;
+  background: var(--dock-primary); color: var(--dock-on-primary); cursor: pointer;
+}
+button.secondary { background: transparent; color: var(--dock-primary); border-color: var(--dock-border); }
+button.danger { background: var(--dock-danger); color: #fff; }
+button:active { opacity: .75; }
+button:disabled { opacity: .4; }
+
+form { display: flex; flex-direction: column; gap: 12px; }
+label { display: flex; flex-direction: column; gap: 4px; color: var(--dock-muted); font-size: .9rem; }
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=submit]):not([type=button]), select, textarea {
+  font: inherit; width: 100%; min-height: 44px; padding: 8px 12px; color: var(--dock-text);
+  background: var(--dock-surface); border: 1px solid var(--dock-border); border-radius: var(--dock-radius);
+}
+input, select, textarea { accent-color: var(--dock-primary); }
+:focus-visible { outline: 2px solid var(--dock-primary); outline-offset: 2px; }
+
+.table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--dock-border); }
+th { background: var(--dock-tint); }
+
+.card { background: var(--dock-surface); border: 1px solid var(--dock-border); border-radius: var(--dock-radius); padding: 16px; margin: 12px 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.muted { color: var(--dock-muted); }

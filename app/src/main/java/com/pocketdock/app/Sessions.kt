@@ -80,11 +80,16 @@ class Sessions(private val activity: Activity) {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            // Files change under us when an app is updated or linked to a folder
+            if (server == null) settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            DockStyle.views.add(this)
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
                     val own = if (server == null) r.url.host == host
                         else r.url.host == "127.0.0.1" && r.url.port == server.port
                     val net = "internet" in granted(app.id)
+                    val path = r.url.path.orEmpty()
+                    if (own && path.startsWith("/_dock/")) DockStyle.response(activity, path)?.let { return it }
                     if (!own) {
                         return if (net || r.url.scheme in listOf("data", "blob")) null
                         else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream())
@@ -94,6 +99,8 @@ class Sessions(private val activity: Activity) {
                         if (!net) it.responseHeaders = mapOf("Content-Security-Policy" to "connect-src 'self' data: blob:")
                     }
                 }
+
+                override fun onPageFinished(v: WebView, url: String) = DockStyle.apply(v)
 
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                     if (server == null && r.url.host == host) return false
@@ -143,7 +150,7 @@ class Sessions(private val activity: Activity) {
         thumbs[app.id] = bitmap
     }
 
-    private fun release(id: String) { views.remove(id)?.destroy() }
+    private fun release(id: String) { views.remove(id)?.let { DockStyle.views.remove(it); it.destroy() } }
 
     fun close(app: MiniApp) {
         release(app.id)

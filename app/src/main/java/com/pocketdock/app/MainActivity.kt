@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import java.io.File
+import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +61,33 @@ class MainActivity : ComponentActivity() {
         var env by remember { mutableStateOf(false) }
         var settings by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
+        val folders = remember { Folders(this, store) }
+        var adding by remember { mutableStateOf(false) }
+        var busy by remember { mutableStateOf<String?>(null) }
+        var syncing by remember { mutableStateOf(false) }
+        var linked by remember { mutableStateOf(folders.list()) }
+        fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+        /** Runs slow work off the main thread. A label shows a blocking progress window. */
+        fun <T> background(label: String?, work: () -> T, done: (T) -> Unit) {
+            if (label != null) busy = label
+            thread {
+                val result = runCatching(work)
+                runOnUiThread {
+                    if (label != null) busy = null
+                    apps = store.list()
+                    result.onSuccess(done).onFailure { toast("Failed: ${it.message}") }
+                }
+            }
+        }
+        fun closeIds(ids: List<String>) {
+            sessions.open.filter { it.id in ids }.forEach { sessions.close(it) }
+        }
+        fun rescan(label: String?) = background(label, { folders.rescan() }) { r ->
+            closeIds(r.changed)
+            if (r.errors.isNotEmpty()) toast(r.errors.joinToString("\n"))
+        }
+        // Pick up apps added to linked folders since last time
+        LaunchedEffect(Unit) { if (linked.isNotEmpty()) rescan(null) }
         SideEffect { if (current != null && sessions.open.none { it.id == current?.id }) current = null }
         // The window shows through while the keyboard slides, so match it to what is on screen
         val page = MaterialTheme.colorScheme.background.toArgb()
@@ -71,15 +99,35 @@ class MainActivity : ComponentActivity() {
 
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
-            runCatching { contentResolver.openInputStream(uri)!!.use { store.install(it) } }
-                .onSuccess { id ->
-                    sessions.open.filter { it.id == id }.forEach { sessions.close(it) }
-                    apps = store.list()
-                }
-                .onFailure { Toast.makeText(this, "Import failed: ${it.message}", Toast.LENGTH_LONG).show() }
+            background("Importing…", { contentResolver.openInputStream(uri)!!.use { store.install(it) } }) { id ->
+                closeIds(listOf(id))
+            }
+        }
+        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            runCatching { folders.add(uri) }
+                .onSuccess { linked = folders.list(); rescan("Scanning folder…") }
+                .onFailure { toast("Could not use folder: ${it.message}") }
         }
         fun open(app: MiniApp) { sessions.show(app); log = false; current = app; recents = false; settings = false }
-        fun launch(app: MiniApp) { if (sessions.needsConsent(app)) deleting = app else open(app) }
+        fun proceed(app: MiniApp) { if (sessions.needsConsent(app)) deleting = app else open(app) }
+        fun launch(app: MiniApp) {
+            val latest = apps.firstOrNull { it.id == app.id } ?: app
+            if (!folders.linked(latest.id)) return proceed(latest)
+            if (syncing) return
+            // A linked app picks up folder edits each time it is opened
+            syncing = true
+            thread {
+                val result = runCatching { folders.sync(latest.id) }
+                runOnUiThread {
+                    syncing = false
+                    apps = store.list()
+                    result.onFailure { toast("Using the last copy: ${it.message}") }
+                    if (result.getOrDefault(false)) closeIds(listOf(latest.id))
+                    proceed(apps.firstOrNull { it.id == latest.id } ?: latest)
+                }
+            }
+        }
         fun leave() { current?.let { sessions.snapshot(it) }; current = null }
 
         BackHandler(enabled = settings || recents || current != null) {
@@ -163,8 +211,37 @@ class MainActivity : ComponentActivity() {
                     launch(MiniApp("_terminal", "Terminal", "", null, filesDir, "shell", org.json.JSONObject()))
                 }
                 if (current?.type == "server") Nav(R.drawable.ic_log, if (log) "Web" else "Log", log) { log = !log }
-                Nav(R.drawable.ic_add, "Add", false) { picker.launch(arrayOf("application/zip", "application/octet-stream")) }
+                Nav(R.drawable.ic_add, "Add", adding) { adding = true }
             }
+        }
+
+        if (adding) AddDialog(
+            folders = linked.map { it to folders.name(it) },
+            dismiss = { adding = false },
+            zip = { adding = false; picker.launch(arrayOf("application/zip", "application/octet-stream")) },
+            folder = { adding = false; folderPicker.launch(null) },
+            github = { address ->
+                adding = false
+                background("Downloading from GitHub…", { GitHub.install(store, GitHub.parse(address)) }) { ids ->
+                    closeIds(ids)
+                    toast("Added ${ids.joinToString()}")
+                }
+            },
+            rescan = { adding = false; rescan("Scanning folders…") },
+            unlink = { folders.remove(it); linked = folders.list() }
+        )
+
+        busy?.let { label ->
+            AlertDialog(
+                onDismissRequest = {},
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(28.dp))
+                        Text(label, Modifier.padding(start = 16.dp))
+                    }
+                },
+                confirmButton = {}
+            )
         }
 
         deleting?.let { a ->
@@ -190,7 +267,17 @@ class MainActivity : ComponentActivity() {
                     TextButton(onClick = { sessions.close(a); sessions.consent(a, allowed); deleting = null; open(a) }) { Text("Save and open") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { sessions.close(a); store.delete(a); apps = store.list(); current = null; deleting = null }) { Text("Delete app") }
+                    Row {
+                        TextButton(onClick = {
+                            sessions.close(a); folders.forget(a.id); store.delete(a); apps = store.list(); current = null; deleting = null
+                        }) { Text("Delete app") }
+                        GitHub.sourceOf(store, a)?.let { source ->
+                            TextButton(onClick = {
+                                sessions.close(a); current = null; deleting = null
+                                background("Updating ${a.title}…", { GitHub.install(store, source, a.id) }) { toast("${a.title} updated") }
+                            }) { Text("Update") }
+                        }
+                    }
                 }
             )
         }

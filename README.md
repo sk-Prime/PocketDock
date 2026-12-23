@@ -56,6 +56,35 @@ Importing the same `id` updates the app. Zips are limited to 100 MB unpacked.
 
 Permissions limit web pages only, not Python, Node or CLI code.
 
+## Adding apps
+**Add** opens a window with three choices:
+
+- **Zip file**, as described above.
+- **Folder**: a folder that is one app, or holds many (up to two levels deep). Edits are copied when an app is
+  opened; **Rescan folders** finds new apps. Changing `app.json`, `requirements.txt` or `package.json` runs
+  `install` again. PocketDock only reads the folder, and skips `.git`, `__pycache__` and, for server and CLI
+  apps, `node_modules`. Android does not allow picking the storage root or Download itself, so use a subfolder.
+- **GitHub**: `owner/repo` or `https://github.com/owner/repo/tree/<branch>/<folder>`. Every app found is added.
+  Public repositories only; branch names containing `/` are not supported.
+
+Long press an app to **Update** it from GitHub. Zip apps get the button too if `app.json` has
+`"github": "owner/repo"`. An update replaces the app's code; `APP_DATA` is kept.
+
+## Theme and UI kit
+Optional for static and server apps:
+
+    <link rel="stylesheet" href="/_dock/dock.css">
+
+It styles buttons, forms, inputs and tables to match PocketDock, and follows theme changes.
+Classes: `.card`, `.row`, `.table` (scrolls wide tables), `.muted`, `button.secondary`, `button.danger`.
+Variables: `--dock-bg`, `--dock-surface`, `--dock-text`, `--dock-muted`, `--dock-border`, `--dock-primary`,
+`--dock-on-primary`, `--dock-tint`, `--dock-danger`, `--dock-radius`.
+
+For scripts, `GET /_dock/theme.json` returns `{dark, accent, mode, colors}`. After load, the same object is in
+`window.dockTheme`, and a `dockthemechange` event fires on load and on every change.
+
+For desktop development, copy `app/src/main/assets/dock/dock.css` into your app. See `examples/kit`.
+
 ## Shell
 - **Select** shows the output as selectable text; long press to copy, or use **Copy all**.
 - **Paste** inserts the clipboard (multi-line text may run at once).

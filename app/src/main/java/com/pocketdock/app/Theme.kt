@@ -85,7 +85,17 @@ fun DockTheme(activity: Activity, prefs: Prefs, content: @Composable () -> Unit)
         "on" to (if (dark) Color.White else Color.Black).hex(), "ac" to primary.hex(),
         "size" to prefs.shellSize, "keys" to prefs.keys
     )).toString()
+    val text = if (dark) Color(0xFFECECF1) else Color(0xFF1B1B21)
+    val appTheme = org.json.JSONObject()
+        .put("dark", dark).put("accent", prefs.accent).put("mode", prefs.mode)
+        .put("colors", org.json.JSONObject(mapOf(
+            "bg" to bg.hex(), "surface" to lerp(bg, accent, 0.08f).hex(), "text" to text.hex(),
+            "muted" to lerp(text, bg, 0.35f).hex(), "border" to lerp(bg, text, 0.18f).hex(),
+            "primary" to primary.hex(), "on-primary" to (if (dark) "#000000" else "#FFFFFF"),
+            "tint" to tint.hex(), "danger" to (if (dark) "#D9534F" else "#C62828")
+        )))
     SideEffect {
+        DockStyle.update(appTheme)
         TermStyle.toggleKeys = { prefs.shell(keys = !prefs.keys) }
         TermStyle.update(style)
     }
