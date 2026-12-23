@@ -23,9 +23,32 @@ object Pty {
 object Linux {
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
+    private fun pdnBin(c: Context): String = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
+    private fun loaderBin(c: Context): String = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
+
+    // Native libs should be executed from nativeLibraryDir. As a fallback (some
+    // installs/devices yield a non-executable extracted lib), run via linker64.
+    private fun pdnCmd(c: Context): String {
+        val pdn = q(pdnBin(c))
+        return "pdn_run() { " +
+            "if [ -x $pdn ]; then \"$pdn\" \"\$@\"; " +
+            "elif [ -x /system/bin/linker64 ]; then echo \"[pocketdock] libpdn.so not executable, using linker64\" >&2; /system/bin/linker64 $pdn \"\$@\"; " +
+            "else echo \"[pocketdock] pdn not found/executable: $pdn\" >&2; ls -l $pdn >&2 2>&1; return 126; fi; }"
+    }
+
+    private fun hostEnv(c: Context, rootfsDir: File, tmp: File): Array<String> = arrayOf(
+        "PDN_ROOTFS_DIR=${rootfsDir.path}",
+        "PROOT_TMP_DIR=${tmp.path}",
+        "PROOT_LOADER=${loaderBin(c)}",
+        "PROOT_NO_SECCOMP=1",
+        "TMPDIR=${tmp.path}",
+        "HOME=${c.filesDir.path}",
+        "PATH=/system/bin:/system/xbin",
+        "TERM=xterm-256color",
+        "LANG=en_US.UTF-8",
+    )
+
     fun start(c: Context, script: String?, env: Map<String, String>, distro: String = "alpine"): IntArray {
-        val pdn = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
-        val loader = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
         val rootfsDir = File(c.filesDir, "pdn/rootfs")
         val tmp = File(c.cacheDir, "pdn-tmp")
         val apps = File(c.filesDir, "apps").apply { mkdirs() }
@@ -33,26 +56,18 @@ object Linux {
         File(c.filesDir, "rootfs").takeIf { it.exists() }?.let { runCatching { rm(it) } }
         val inst = "pocket"
         val bind = "--bind ${q(apps.path + ":/apps")}"
-        val hostEnv = arrayOf(
-            "PDN_ROOTFS_DIR=${rootfsDir.path}",
-            "PROOT_TMP_DIR=${tmp.path}",
-            "PROOT_LOADER=$loader",
-            "TMPDIR=${tmp.path}",
-            "HOME=${c.filesDir.path}",
-            "TERM=xterm-256color",
-        )
         val installed = File(rootfsDir, inst).isDirectory
-        val install = "${q(pdn)} install ${q(distro)} --name $inst --mirror auto"
         val guestEnv = buildString {
             env.forEach { (k, v) -> append(" --env ${q("$k=$v")}") }
             append(" --env ${q("TERM=xterm-256color")}")
         }
         val run = if (script == null)
-            "exec ${q(pdn)} login $inst $bind$guestEnv"
+            "pdn_run login $inst $bind$guestEnv"
         else
-            "exec ${q(pdn)} exec $inst $bind$guestEnv -- /bin/sh -lc ${q(script)}"
-        val cmd = if (installed) run else "$install && $run"
-        return Pty.start(arrayOf("/system/bin/sh", "-c", cmd), hostEnv)
+            "pdn_run exec $inst $bind$guestEnv -- /bin/sh -lc ${q(script)}"
+        val install = "pdn_run install ${q(distro)} --name $inst --mirror auto"
+        val cmd = pdnCmd(c) + "; " + (if (installed) run else "$install && $run")
+        return Pty.start(arrayOf("/system/bin/sh", "-c", cmd), hostEnv(c, rootfsDir, tmp))
     }
 
     fun rm(f: File) { ProcessBuilder("/system/bin/rm", "-rf", f.path).start().waitFor() }
@@ -63,19 +78,33 @@ object Linux {
         forget(c)
     }
 
-    @Synchronized fun backup(c: Context, out: java.io.OutputStream) {
-        val pdn = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
+    private fun pdnProcess(c: Context, vararg args: String): ProcessBuilder {
+        val pdn = pdnBin(c)
+        val pdnFile = File(pdn)
+        val cmd = if (pdnFile.canExecute()) listOf(pdn, *args)
+        else listOf("/system/bin/linker64", pdn, *args)
         val rootfsDir = File(c.filesDir, "pdn/rootfs")
+        val tmp = File(c.cacheDir, "pdn-tmp").apply { mkdirs() }
+        val p = ProcessBuilder(cmd)
+        val env = p.environment()
+        env["PDN_ROOTFS_DIR"] = rootfsDir.path
+        env["PROOT_TMP_DIR"] = tmp.path
+        env["PROOT_LOADER"] = loaderBin(c)
+        env["PROOT_NO_SECCOMP"] = "1"
+        env["TMPDIR"] = tmp.path
+        env["HOME"] = c.filesDir.path
+        env["PATH"] = "/system/bin:/system/xbin"
+        env["TERM"] = "xterm-256color"
+        env["LANG"] = "en_US.UTF-8"
+        p.redirectErrorStream(true)
+        return p
+    }
+
+    @Synchronized fun backup(c: Context, out: java.io.OutputStream) {
         val tmp = File(c.cacheDir, "pdn-tmp").apply { mkdirs() }
         val outFile = File(c.cacheDir, "pocketdock-env.tar.gz")
         outFile.delete()
-        val p = ProcessBuilder(pdn, "backup", "pocket", outFile.path)
-        p.environment()["PDN_ROOTFS_DIR"] = rootfsDir.path
-        p.environment()["PROOT_TMP_DIR"] = tmp.path
-        p.environment()["PROOT_LOADER"] = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
-        p.environment()["TMPDIR"] = tmp.path
-        p.redirectErrorStream(true)
-        val proc = p.start()
+        val proc = pdnProcess(c, "backup", "pocket", outFile.path).start()
         val msg = proc.inputStream.bufferedReader().readText()
         check(proc.waitFor() == 0) { msg.take(200).ifBlank { "backup failed" } }
         outFile.inputStream().use { it.copyTo(out) }
@@ -83,19 +112,11 @@ object Linux {
     }
 
     @Synchronized fun restore(c: Context, input: java.io.InputStream) {
-        val pdn = c.applicationInfo.nativeLibraryDir + "/libpdn.so"
         val rootfsDir = File(c.filesDir, "pdn/rootfs").apply { mkdirs() }
-        val tmp = File(c.cacheDir, "pdn-tmp").apply { mkdirs() }
         val inFile = File(c.cacheDir, "pocketdock-env.tar.gz")
         inFile.outputStream().use { input.copyTo(it) }
         rm(File(rootfsDir, "pocket"))
-        val p = ProcessBuilder(pdn, "restore", "pocket", inFile.path)
-        p.environment()["PDN_ROOTFS_DIR"] = rootfsDir.path
-        p.environment()["PROOT_TMP_DIR"] = tmp.path
-        p.environment()["PROOT_LOADER"] = c.applicationInfo.nativeLibraryDir + "/libproot-loader.so"
-        p.environment()["TMPDIR"] = tmp.path
-        p.redirectErrorStream(true)
-        val proc = p.start()
+        val proc = pdnProcess(c, "restore", "pocket", inFile.path).start()
         val msg = proc.inputStream.bufferedReader().readText()
         inFile.delete()
         check(proc.waitFor() == 0) { msg.take(200).ifBlank { "restore failed" } }
