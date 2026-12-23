@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import android.content.Intent
+import android.graphics.Color
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Base64
@@ -98,10 +99,13 @@ object Linux {
 
 /** Terminal colors and size, pushed to every open terminal page. */
 object TermStyle {
-    private var json = "{}"
+    var json = "{}"
+        private set
     val views = mutableSetOf<WebView>()
     var toggleKeys: () -> Unit = {}
-    fun update(value: String) { json = value; views.forEach { apply(it) } }
+    fun update(value: String) { json = value; views.forEach { paint(it); apply(it) } }
+    // A WebView is white until its page draws, so color it first
+    fun paint(v: WebView) = v.setBackgroundColor(Color.parseColor(org.json.JSONObject(json).optString("bg", "#000000")))
     fun apply(v: WebView) = v.evaluateJavascript("window.cfg&&cfg($json)", null)
 }
 
@@ -122,6 +126,7 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
         view.settings.javaScriptEnabled = true
         // Bridge is only on this bundled page, never on app pages
         view.addJavascriptInterface(this, "A")
+        TermStyle.paint(view)
         TermStyle.views.add(view)
         view.loadUrl("file:///android_asset/term/term.html")
         thread {
@@ -164,6 +169,8 @@ class Term(activity: Activity, script: String?, env: Map<String, String>, val po
         view.evaluateJavascript("w('${Base64.encodeToString(b, Base64.NO_WRAP)}')", null)
 
     private fun applySize() { val f = fd ?: return; if (cols > 0 && rows > 0) Pty.resize(f.fd, cols, rows) }
+
+    @JavascriptInterface fun style() = TermStyle.json
 
     @JavascriptInterface fun ready() { view.post { ready = true; TermStyle.apply(view); write(log.toByteArray()) } }
     @JavascriptInterface fun size(cols: Int, rows: Int) { view.post { this.cols = cols; this.rows = rows; applySize() } }

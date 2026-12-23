@@ -5,8 +5,8 @@
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg)}body{display:flex;flex-direction:column}
 #d{flex:1;min-height:0}#k,#tools{display:flex;background:var(--bar)}
 button{background:none;border:0;color:var(--on);padding:11px 0;flex:1;font:14px sans-serif}button.on{background:var(--ac);color:var(--bar)}
-#tools{position:fixed;top:4px;right:4px;z-index:20;border-radius:20px;opacity:.85}#tools button{padding:7px 12px}
-#sel{display:none;position:fixed;inset:0;z-index:10;margin:0;padding:48px 8px 8px;overflow:auto;background:var(--bg);white-space:pre-wrap;word-break:break-all;user-select:text;-webkit-user-select:text}
+#tools{border-top:1px solid #8883}#tools button{padding:5px 0;font-size:12px}#k button{padding:8px 0}
+#sel{display:none;position:fixed;inset:0 0 30px 0;z-index:10;margin:0;padding:8px;overflow:auto;background:var(--bg);white-space:pre-wrap;word-break:break-all;user-select:text;-webkit-user-select:text}
 </style>
 <div id="d"></div><div id="k"></div><pre id="sel"></pre>
 <div id="tools"><button id="s">Select</button><button id="all" hidden>Copy all</button><button id="p">Paste</button><button id="h">Keys</button></div>
@@ -31,5 +31,6 @@ function fit(){f.fit();A.size(t.cols,t.rows)}
 function cfg(c){for(const n of["bg","fg","bar","on","ac"])document.documentElement.style.setProperty("--"+n,c[n]);
 t.options.theme={background:c.bg,foreground:c.fg,cursor:c.fg,selectionBackground:c.ac+"66"};t.options.fontSize=c.size;
 k.style.display=c.keys?"flex":"none";setTimeout(fit,50)}
+if(A.style()!="{}")cfg(JSON.parse(A.style()));
 onresize=fit;fit();A.ready();setTimeout(fit,2000);
 </script>
