@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "id": "demo.pynote",
+  "title": "PyNote",
+  "version": "1.0.0",
+  "type": "server",
+  "runtime": "python",
+  "install": "pip install -r requirements.txt",
+  "start": "python app.py"
+}
