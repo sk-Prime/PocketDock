@@ -1,6 +1,18 @@
 # PocketDock
 An Android launcher for your own mini apps (arm64, Android 10+).
 
+## Showcase
+<table>
+  <tr>
+    <td><img src="examples/home.jpg" width="260" alt="PocketDock home screen with Resistor and Tally apps in the drawer"></td>
+    <td><img src="examples/registor_app.jpg" width="260" alt="Resistor sample app showing a 1 kΩ resistor and colour-band picker"></td>
+  </tr>
+  <tr>
+    <td align="center">Home</td>
+    <td align="center">Resistor sample app</td>
+  </tr>
+</table>
+
 ## Build
 Push to GitHub, run **Actions > Build APK**, download `PocketDock-apk`.
 
