@@ -1,0 +1,86 @@
+name: Release APK
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v5
+        with: {gradle-version: '8.9'}
+      - name: Fetch proot, Alpine, xterm.js
+        run: |
+          M=app/src/main; X=https://cdn.jsdelivr.net/npm
+          mkdir -p $M/jniLibs/arm64-v8a $M/assets/term
+          curl -fL -o $M/assets/alpine.bin https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz
+          curl -fL -o $M/assets/term/xterm.js $X/xterm@5.3.0/lib/xterm.js
+          curl -fL -o $M/assets/term/xterm.css $X/xterm@5.3.0/css/xterm.css
+          curl -fL -o $M/assets/term/fit.js $X/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js
+      - name: Fetch Android-adapted proot (Termux build)
+        run: |
+          set -euo pipefail
+          R=https://packages.termux.dev/apt/termux-main
+          curl -fL -o Packages $R/dists/stable/main/binary-aarch64/Packages
+          for p in proot libtalloc libandroid-shmem; do
+            read -r file sum < <(awk -v p="$p" '$1=="Package:"{on=($2==p)} on&&$1=="Filename:"{f=$2} on&&$1=="SHA256:"{h=$2} END{print f, h}' Packages)
+            curl -fL -o $p.deb "$R/$file"
+            echo "$sum  $p.deb" | sha256sum -c
+            dpkg-deb -x $p.deb termux
+          done
+          U=termux/data/data/com.termux/files/usr
+          J=app/src/main/jniLibs/arm64-v8a
+          cp $U/bin/proot $J/libproot.so
+          cp $U/libexec/proot/loader $J/libproot-loader.so
+          cp -L $U/lib/libtalloc.so.2 app/src/main/assets/talloc.bin
+          cp -L $U/lib/libandroid-shmem.so app/src/main/assets/shmem.bin
+          # Fail the build if proot or its libraries need something we do not ship
+          for f in $J/libproot.so $U/lib/libtalloc.so.2 $U/lib/libandroid-shmem.so; do
+            for n in $(readelf -d $f | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+              case $n in libc.so|libdl.so|libm.so|liblog.so|libtalloc.so.2|libandroid-shmem.so) ;;
+                *) echo "Missing library: $n needed by $f"; exit 1 ;;
+              esac
+            done
+          done
+      - name: Decode release keystore
+        env:
+          KEYSTORE_B64: "${{ secrets.RELEASE_KEYSTORE_BASE64 }}"
+          PASSWORD: "${{ secrets.RELEASE_PASSWORD }}"
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::Missing RELEASE_KEYSTORE_BASE64 or RELEASE_PASSWORD secret. See README 'Signed release build'."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          test -s "$RUNNER_TEMP/release.keystore"
+      - name: Warn if tag does not match versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VN=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | cut -d'"' -f2)
+          if [ "v$VN" != "$GITHUB_REF_NAME" ]; then
+            echo "::warning::Tag $GITHUB_REF_NAME does not match versionName $VN in app/build.gradle.kts. Bump versionCode/versionName before tagging a release."
+          fi
+      - name: Build signed release APK
+        env:
+          RELEASE_KEYSTORE: "${{ runner.temp }}/release.keystore"
+          RELEASE_PASSWORD: "${{ secrets.RELEASE_PASSWORD }}"
+        run: gradle assembleRelease --stacktrace
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PocketDock-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      - name: Publish GitHub release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK" --generate-notes
+          fi

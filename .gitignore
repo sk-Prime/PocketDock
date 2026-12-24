@@ -3,4 +3,6 @@ build/
 local.properties
 PocketDock.zip
 tools/
+*.keystore
+*.jks
 

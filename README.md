@@ -92,17 +92,24 @@ For desktop development, copy `app/src/main/assets/dock/dock.css` into your app.
 - **Env** backs up, restores or resets Alpine. Logs are in `/apps/<id>/logs`.
 
 ## Updating and releases
-To install updates over old builds, save a fixed key as the secret `DEBUG_KEYSTORE_BASE64`:
+**Build APK** (`.github/workflows/build.yml`) builds a debug APK only, as artifact `PocketDock-apk`; it never publishes a release. To install debug updates over old debug builds, save a fixed key as the secret `DEBUG_KEYSTORE_BASE64`:
 
     keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000
     base64 -w0 debug.keystore
 
-Push a tag such as `v0.3.0` to publish a release.
+Signed releases are published only by **Release APK** (`.github/workflows/release.yml`). Do not add release publishing to Build APK; both workflows run on a tag and would race to create the same GitHub Release.
 
 ## Signed release build
-Create a key once, and back it up together with its password:
+One-time setup, if the secrets are not already set. Create a key once (use one strong password for both store and key; `app/build.gradle.kts` reads that same password for both), and back up `release.keystore` together with its password offline. Losing either means you can never sign updates for installs made with that key. Never commit a keystore (`*.keystore`/`*.jks` are gitignored):
 
     keytool -genkeypair -keystore release.keystore -alias pocketdock -keyalg RSA -keysize 4096 -validity 10000
     base64 -w0 release.keystore
 
-Add the secrets `RELEASE_KEYSTORE_BASE64` and `RELEASE_PASSWORD`, then run **Actions > Release APK**.
+Add the base64 output as secret `RELEASE_KEYSTORE_BASE64` and the password as `RELEASE_PASSWORD` (Settings > Secrets and variables > Actions). The workflow fails early if either secret is missing, so it never publishes an unsigned APK. The alias must stay `pocketdock`, as hardcoded in `app/build.gradle.kts`.
+
+To build a signed release:
+
+- **Test signing:** Actions > **Release APK** > Run workflow. This only uploads artifact `PocketDock-release-apk`; verify it with `apksigner verify --print-certs`, whose SHA-256 must match `keytool -list -v -keystore release.keystore -alias pocketdock`.
+- **Publish:** bump `versionCode`/`versionName` in `app/build.gradle.kts`, then push a matching tag such as `v0.3.0`. The workflow builds the signed APK, uploads the artifact, and creates a GitHub Release with the signed APK and generated notes.
+
+Locally, the same build works with `RELEASE_KEYSTORE=/path/to/release.keystore RELEASE_PASSWORD=... gradle assembleRelease` once the native assets are fetched (CI fetches them itself).
