@@ -3,6 +3,7 @@
 package com.pocketdock.app
 
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Toast
@@ -44,11 +45,25 @@ import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val prefs = Prefs(this)
+        setTheme(launchTheme(prefs.mode))
         super.onCreate(savedInstanceState)
         val store = AppStore(this).apply { installDefaultApp() }
         val sessions = Sessions(this)
-        val prefs = Prefs(this)
-        setContent { DockTheme(this, prefs) { Surface(Modifier.fillMaxSize()) { Dock(store, sessions, prefs) } } }
+        setContent {
+            // Android 13+ remembers this for the next launch, before our code runs
+            LaunchedEffect(prefs.mode) {
+                if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(launchTheme(prefs.mode))
+            }
+            DockTheme(this, prefs) { Surface(Modifier.fillMaxSize()) { Dock(store, sessions, prefs) } }
+        }
+    }
+
+    private fun launchTheme(mode: String) = when (mode) {
+        "Light" -> R.style.Dock_Light
+        "Dark" -> R.style.Dock_Dark
+        "AMOLED" -> R.style.Dock_Amoled
+        else -> R.style.Dock
     }
 
     @Composable

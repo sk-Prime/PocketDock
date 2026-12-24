@@ -98,3 +98,11 @@ To install updates over old builds, save a fixed key as the secret `DEBUG_KEYSTO
     base64 -w0 debug.keystore
 
 Push a tag such as `v0.3.0` to publish a release.
+
+## Signed release build
+Create a key once, and back it up together with its password:
+
+    keytool -genkeypair -keystore release.keystore -alias pocketdock -keyalg RSA -keysize 4096 -validity 10000
+    base64 -w0 release.keystore
+
+Add the secrets `RELEASE_KEYSTORE_BASE64` and `RELEASE_PASSWORD`, then run **Actions > Release APK**.

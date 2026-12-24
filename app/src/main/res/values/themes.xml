@@ -1,0 +1,30 @@
+<resources>
+    <style name="Dock" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F8F8FE</item>
+        <item name="android:statusBarColor">#F8F8FE</item>
+        <item name="android:navigationBarColor">#F8F8FE</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Dock.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F8F8FE</item>
+        <item name="android:statusBarColor">#F8F8FE</item>
+        <item name="android:navigationBarColor">#F8F8FE</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Dock.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#16161D</item>
+        <item name="android:statusBarColor">#16161D</item>
+        <item name="android:navigationBarColor">#16161D</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="Dock.Amoled" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

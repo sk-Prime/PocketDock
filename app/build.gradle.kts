@@ -14,6 +14,24 @@ android {
         versionName = "0.3.0"
         ndk { abiFilters += "arm64-v8a" }
     }
+    signingConfigs {
+        System.getenv("RELEASE_KEYSTORE")?.let { path ->
+            create("release") {
+                storeFile = file(path)
+                storePassword = System.getenv("RELEASE_PASSWORD")
+                keyAlias = "pocketdock"
+                keyPassword = System.getenv("RELEASE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+    // targetSdk stays at 28 so Linux binaries can run; release lint would fail on it
+    lint { disable += "ExpiredTargetSdkVersion" }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libproot*.so" } }
     buildFeatures { compose = true }
